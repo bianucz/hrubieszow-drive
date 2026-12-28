@@ -101,6 +101,15 @@
         name, cls, x: ix / W.S, y: iy / W.S, ang: (ang10 / 10) * (Math.PI / 180),
       }));
       this.refLabels = W.refLabelsRaw.map(([ref, ix, iy]) => ({ ref, x: ix / W.S, y: iy / W.S }));
+      const kindRank = { church: 2, civic: 2, landmark: 2, sport: 2, park: 1, hotel: 1, food: 0, shop: 0 };
+      const kindColor = {
+        church: '#ffc857', landmark: '#ffc857', civic: '#5de4d3', sport: '#5de4d3',
+        park: '#7de08a', hotel: '#ff9b73', food: '#ff9b73', shop: '#c9d7d1',
+      };
+      this.buildingLabels = W.buildingLabelsRaw.map(([name, kind, ix, iy]) => ({
+        name, kind, x: ix / W.S, y: iy / W.S,
+        rank: kindRank[kind] ?? 0, color: kindColor[kind] || '#c9d7d1',
+      }));
       this._vis = [];
     }
 
@@ -137,12 +146,15 @@
       };
       const visible = (b) => b.maxX >= view.x1 && b.minX <= view.x2 && b.maxY >= view.y1 && b.minY <= view.y2;
 
-      ctx.save();
-      ctx.translate(w / 2 + sx, h / 2 + sy);
-      ctx.rotate(rot);
-      ctx.scale(zoom, zoom);
-      ctx.translate(-cam.x, -cam.y);
+      const applyWorld = () => {
+        ctx.save();
+        ctx.translate(w / 2 + sx, h / 2 + sy);
+        ctx.rotate(rot);
+        ctx.scale(zoom, zoom);
+        ctx.translate(-cam.x, -cam.y);
+      };
 
+      applyWorld();
       this.drawAreas(ctx, visible);
       this.drawRails(ctx, visible);
       this.drawWaterways(ctx, visible);
@@ -150,8 +162,13 @@
       this.drawBuildings(ctx, visible);
       this.drawLabels(ctx, view, zoom, rot);
       this.drawRefs(ctx, view, zoom, rot);
+      ctx.restore();
+
+      // Building labels in screen space: upright and constant size at any zoom.
+      this.drawBuildingLabels(ctx, game, zoom);
 
       if (game.state !== 'menu' && game.car) {
+        applyWorld();
         this.drawSkids(ctx, game, time);
         this.drawBursts(ctx, game, time);
         this.drawHeadlights(ctx, game.car);
@@ -159,8 +176,73 @@
         this.drawParticles(ctx, game);
         if (game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
         this.drawCar(ctx, game.car);
+        ctx.restore();
       }
+    }
 
+    drawBuildingLabels(ctx, game, zoom) {
+      const labels = this.buildingLabels;
+      if (!labels || !labels.length) return;
+      const cam = game.cam, w = this.w, h = this.h;
+      const shown = [];
+      for (let i = 0; i < labels.length; i++) {
+        const l = labels[i];
+        const minZoom = l.rank === 2 ? 0.15 : l.rank === 1 ? 1.2 : 2.4;
+        if (zoom < minZoom) continue;
+        const s = this.worldToScreen(l.x, l.y, cam);
+        if (s.x < -120 || s.x > w + 120 || s.y < -40 || s.y > h + 40) continue;
+        shown.push({ l, s, i });
+      }
+      if (!shown.length) return;
+      shown.sort((a, b) => b.l.rank - a.l.rank || a.i - b.i);
+      const placed = [];
+      ctx.save();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (const { l, s } of shown) {
+        let font, padX, hgt, dot, bg, border, txtCol;
+        if (l.rank === 2) {
+          font = '800 14px "Barlow Condensed", "Arial Narrow", sans-serif';
+          padX = 7; hgt = 20; dot = 5;
+          bg = 'rgba(7,15,17,0.8)'; border = hexA(l.color, 0.4); txtCol = '#f4f1e6';
+        } else if (l.rank === 1) {
+          font = '700 11px Manrope, "Avenir Next", sans-serif';
+          padX = 6; hgt = 17; dot = 4.5;
+          bg = 'rgba(7,15,17,0.74)'; border = 'rgba(235,240,230,0.12)'; txtCol = '#dfe8e4';
+        } else {
+          font = '600 10px Manrope, "Avenir Next", sans-serif';
+          padX = 5; hgt = 15; dot = 3.5;
+          bg = 'rgba(7,15,17,0.64)'; border = null; txtCol = '#c3d0cb';
+        }
+        ctx.font = font;
+        const text = l.rank === 2 ? l.name.toUpperCase() : l.name;
+        const tw = ctx.measureText(text).width;
+        const boxW = Math.ceil(padX * 2 + dot + 4 + tw);
+        const x = Math.round(s.x - boxW / 2);
+        const y = Math.round(s.y - hgt / 2);
+        const rect = [x - 3, y - 3, x + boxW + 3, y + hgt + 3];
+        let overlap = false;
+        for (const p of placed) {
+          if (rect[0] < p[2] && rect[2] > p[0] && rect[1] < p[3] && rect[3] > p[1]) { overlap = true; break; }
+        }
+        if (overlap) continue;
+        placed.push(rect);
+        rr(ctx, x, y, boxW, hgt, l.rank === 2 ? 5 : 4);
+        ctx.fillStyle = bg;
+        ctx.fill();
+        if (border) {
+          ctx.strokeStyle = border;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        const cy = y + hgt / 2;
+        ctx.fillStyle = l.color;
+        ctx.beginPath();
+        ctx.arc(x + padX + dot / 2, cy, dot / 2, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = txtCol;
+        ctx.fillText(text, x + padX + dot + 4, cy + (l.rank === 2 ? 0.5 : 0.3));
+      }
       ctx.restore();
     }
 

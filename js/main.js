@@ -91,21 +91,50 @@
       try { localStorage.setItem(C.CAM_KEY, camMode); } catch (_) { /* ignore */ }
       updateCamButton();
     };
-    const ZOOM_STEP = 1.16, ZOOM_MIN = 0.6, ZOOM_MAX = 1.7;
+    const ZOOM_STEP = 1.65, ZOOM_MAX = 2.2;
     let zoomMult = 1;
-    const zoomToast = () => showToast(`<strong>ZOOM</strong><span>${Math.round(zoomMult * 100)}%</span>`, '', 850);
+    const zoomBase = () => clamp(Math.min(window.innerWidth / 1240, window.innerHeight / 760), 0.58, 1.25);
+    const fitZoomForRotation = (rot) => {
+      const b = W.bounds, mw = b.maxX - b.minX, mh = b.maxY - b.minY;
+      const c = Math.abs(Math.cos(rot)), s = Math.abs(Math.sin(rot));
+      const needW = mw * c + mh * s, needH = mw * s + mh * c;
+      return Math.min(gfx.w / (needW * 1.04), gfx.h / (needH * 1.04));
+    };
+    // Smallest multiplier that fits the whole town at any map rotation.
+    const minZoomMult = () => {
+      const b = W.bounds;
+      const diag = Math.hypot(b.maxX - b.minX, b.maxY - b.minY);
+      const fit = Math.min(gfx.w, gfx.h) / (diag * 1.04);
+      return clamp(fit / (zoomBase() * 5.4), 0.01, 0.5);
+    };
+    const activeZoom = () => {
+      const min = minZoomMult();
+      if (zoomMult <= min + 1e-4) return fitZoomForRotation(game.cam.rot || 0) / (zoomBase() * 5.4);
+      return zoomMult;
+    };
+    const zoomToast = () => {
+      const atMin = zoomMult <= minZoomMult() + 1e-4;
+      const label = atMin ? 'WHOLE TOWN' : `${Math.round(zoomMult * 100)}%`;
+      showToast(`<strong>ZOOM</strong><span>${label}</span>`, '', 900);
+    };
     const changeZoom = (dir) => {
-      const next = clamp(zoomMult * Math.pow(ZOOM_STEP, dir), ZOOM_MIN, ZOOM_MAX);
-      if (Math.abs(next - zoomMult) < 1e-3) return;
+      const min = minZoomMult();
+      const cur = clamp(zoomMult, min, ZOOM_MAX);
+      const next = dir < 0 ? Math.max(min, cur / ZOOM_STEP) : Math.min(ZOOM_MAX, cur * ZOOM_STEP);
       zoomMult = next;
       zoomToast();
     };
     const resetZoom = () => {
-      if (Math.abs(zoomMult - 1) < 1e-3) { zoomToast(); return; }
       zoomMult = 1;
       zoomToast();
     };
-    const zoomBase = () => clamp(Math.min(window.innerWidth / 1240, window.innerHeight / 760), 0.58, 1.25);
+    const clampCameraToTown = () => {
+      const b = W.bounds;
+      const halfW = gfx.w / 2 / game.cam.zoom, halfH = gfx.h / 2 / game.cam.zoom;
+      const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+      game.cam.x = halfW * 2 >= b.maxX - b.minX ? cx : clamp(game.cam.x, b.minX + halfW, b.maxX - halfW);
+      game.cam.y = halfH * 2 >= b.maxY - b.minY ? cy : clamp(game.cam.y, b.minY + halfH, b.maxY - halfH);
+    };
     const snapAttractCamera = () => {
       game.cam.zoom = zoomBase() * 2.02;
       game.cam.x = 300 + Math.sin(attractT * 0.055) * 260;
@@ -120,16 +149,18 @@
     };
     const snapCamera = () => {
       game.cam.x = game.car.x; game.cam.y = game.car.y;
-      game.cam.zoom = zoomBase() * 5.4 * zoomMult;
       game.cam.rot = desiredCamRot();
+      game.cam.zoom = zoomBase() * 5.4 * activeZoom();
+      clampCameraToTown();
     };
     const updateCamera = (dt) => {
       const car = game.car;
       game.cam.x = damp(game.cam.x, car.x + car.vx * 0.52, 3.8, dt);
       game.cam.y = damp(game.cam.y, car.y + car.vy * 0.52, 3.8, dt);
-      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1)) * zoomMult;
-      game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
       game.cam.rot = dampAngle(game.cam.rot, desiredCamRot(), 7, dt);
+      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1)) * activeZoom();
+      game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
+      clampCameraToTown();
       const targetShake = car.offroad ? clamp(car.speed * 0.08, 0.3, 2.2) : 0;
       game.shake = game.shake > targetShake ? Math.max(targetShake, game.shake - dt * 32) : damp(game.shake, targetShake, 6, dt);
     };
@@ -868,6 +899,7 @@
     });
     window.addEventListener('resize', () => {
       gfx.resize();
+      zoomMult = clamp(zoomMult, minZoomMult(), ZOOM_MAX);
       measureUi();
     });
 

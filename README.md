@@ -11,7 +11,8 @@ Canvas 2D and WebAudio.
 
 Map data comes from OpenStreetMap (© OpenStreetMap contributors, ODbL): real
 roads, buildings, land-use, railways, the Huczwa, street names, DK74/DW844
-shields and 26 real delivery spots (Kaufland, Poczta Polska, Urząd Miasta,
+shields, named buildings and landmarks (churches, town halls, schools, hotels,
+shops, …) and 26 real delivery spots (Kaufland, Poczta Polska, Urząd Miasta,
 Browar Sulewski, Pałac Kiesewetterów, …).
 
 ## Run
@@ -50,7 +51,7 @@ to switch between car-up and fixed north-up. The minimap stays north-up.
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
 | `C` | Map orientation: car-up / north-up |
-| `-` / `+` | Zoom the map out / in |
+| `-` / `+` | Zoom the map out (down to the whole town) / in |
 | `0` | Reset zoom |
 | `P` / `Esc` | Pause / resume |
 | `M` | Mute / unmute |

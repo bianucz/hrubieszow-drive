@@ -375,6 +375,7 @@
     railsRaw: D.rails,
     labelsRaw: D.labels,
     refLabelsRaw: D.refLabels,
+    buildingLabelsRaw: D.buildingLabels || [],
     names: D.names,
   };
 })();

@@ -228,6 +228,87 @@ CURATED_PLACES = [
     ("Shalom", "food", 50.80537, 23.88961),
 ]
 
+# Named buildings rendered as map labels: drop clutter/utility objects, shorten
+# official OSM names, and classify the rest by kind.
+BUILDING_SKIP = {
+    "Portiernia",
+    "Plebania",
+    "Stacja Transformatorowa",
+    "Warsztat",
+    "Myjna samochodowa samoobsługowa",
+    "Auto serwis",
+    "Stacja Kontroli Pojazdów",
+    "Autobłysk",
+    "Związek Nauczyciestwa Polskiego",
+    "CECH",
+    "Hrubieszów Miasto HM",
+    "Lucyna",
+    "Hurtownia motoryzacyjna Gordon",
+    "Dworek \"Du Chateau\"",
+    "Powiatowy Inspektorat Nadzoru Budowlanego",
+    "PGKiM Sp. z o.o.",
+}
+BUILDING_SHORT = {
+    "Kościół pw. Świętego Mikołaja": "Kościół św. Mikołaja",
+    "Kościół pw. Matki Bożej Nieustającej Pomocy w Hrubieszowie": "Kościół MB Nieustającej Pomocy",
+    "Kościół pw. św. Stanisława Kostki w Hrubieszowie": "Kościół św. Stanisława Kostki",
+    "Kościół pw. Ducha Świętego": "Kościół Ducha Świętego",
+    "Cerkiew Zaśnięcia Najświętszej Maryi Panny": "Cerkiew Zaśnięcia NMP",
+    "Urząd Miasta Hrubieszów": "Urząd Miasta",
+    "Starostwo Powiatowe w Hrubieszowie": "Starostwo Powiatowe",
+    "Urząd Gminy Hrubieszów": "Urząd Gminy",
+    "Urząd Skarbowy w Hrubieszowie": "Urząd Skarbowy",
+    "Zakład Ubezpieczeń Społecznych": "ZUS",
+    "Powiatowa Stacja Sanitarno Epidemiologiczna": "Sanepid",
+    "Powiatowy Urząd Pracy": "Urząd Pracy",
+    "Placówka Straży Granicznej w Hrubieszowie": "Straż Graniczna",
+    "Biblioteka Pedagogiczna w Zamosciu Filia w Hrubieszowie": "Biblioteka Pedagogiczna",
+    "Hrubieszowski Dom Kultury": "Dom Kultury",
+    "Hala Sportowa OSiR Hrubieszów": "Hala Sportowa OSiR",
+    "MKS Unia Hrubieszów": "MKS Unia",
+    "Wyrób i Sprzedaż Lodów Duławscy": "Lody Duławscy",
+    "Zbór Kościoła Ewangelicznych Chrześcijan w Hrubieszowie": "Zbór Ewangeliczny",
+}
+CURATED_LABEL_KIND = {
+    "shop": "shop", "post": "civic", "civic": "civic", "museum": "landmark",
+    "church": "church", "park": "park", "culture": "civic", "library": "civic",
+    "food": "food", "landmark": "landmark", "fuel": "shop", "hotel": "hotel",
+}
+
+
+def norm_label(name: str) -> str:
+    return " ".join(
+        "".join(ch if (ch.isalnum() or ch == " ") else " " for ch in name.lower()).split()
+    )
+
+
+def building_label_kind(tags: dict, name: str) -> str:
+    b = tags.get("building", "")
+    amen = tags.get("amenity", "")
+    shop = tags.get("shop", "")
+    tour = tags.get("tourism", "")
+    hist = tags.get("historic", "")
+    if b in ("church", "chapel") or amen == "place_of_worship":
+        return "church"
+    if b in ("castle", "museum", "brewery") or hist or tour == "attraction":
+        return "landmark"
+    if b in ("school", "dormitory") or any(k in name for k in (
+        "Pływalnia", "Hala Sportowa", "MKS ", "Bursa", "Przychodnia", "OSP ",
+        "Urząd", "Starostwo", "Sąd", "Biblioteka", "Dom Kultury", "Straż Graniczna",
+    )):
+        return "sport" if any(k in name for k in ("Pływalnia", "Hala Sportowa", "MKS ")) else "civic"
+    if b in ("public", "office", "civic") or amen in (
+        "townhall", "library", "cinema", "public", "fire_station", "post",
+    ):
+        return "civic"
+    if tour in ("hotel", "guest_house") or b in ("hotel", "guest_house"):
+        return "hotel"
+    if amen in ("restaurant", "fast_food", "ice_cream", "cafe", "bar", "pub"):
+        return "food"
+    if shop or amen == "fuel" or b in ("retail", "commercial", "supermarket"):
+        return "shop"
+    return "shop"
+
 
 def main() -> None:
     roads_raw, land_raw = fetch_all()
@@ -277,6 +358,7 @@ def main() -> None:
 
     # ---- land polygons ----
     buildings: list[list[int]] = []
+    named_buildings: list[tuple[str, dict, int, int]] = []
     areas_by_kind: dict[str, list[list[int]]] = {}
     waters: list[list] = []  # [kind, flat]
     rails: list[list] = []  # [kind, flat]
@@ -297,6 +379,13 @@ def main() -> None:
             if len(simp) < 8 or poly_area_m2(simp) < 9:
                 continue
             buildings.append(simp)
+            nm = tags.get("name")
+            if nm:
+                xs = simp[0:-2:2]
+                ys = simp[1:-2:2]
+                named_buildings.append(
+                    (nm, tags, round((min(xs) + max(xs)) / 2), round((min(ys) + max(ys)) / 2))
+                )
             continue
 
         kind: str | None = None
@@ -368,6 +457,29 @@ def main() -> None:
             continue
         road_name = names[roads[ri][1]] if roads[ri][1] >= 0 else ""
         places.append([nm, kind, ix, iy, road_name])
+
+    # ---- building labels: named OSM buildings + curated places not already covered ----
+    building_labels: list[list] = []
+
+    def add_building_label(name: str, kind: str, ix: int, iy: int) -> None:
+        for lbl in building_labels:
+            if math.hypot((lbl[2] - ix) / SCALE, (lbl[3] - iy) / SCALE) < 60:
+                if norm_label(lbl[0]) == norm_label(name):
+                    return
+        building_labels.append([name, kind, ix, iy])
+
+    for raw_name, tags, ix, iy in named_buildings:
+        if raw_name in BUILDING_SKIP:
+            continue
+        name = BUILDING_SHORT.get(raw_name, raw_name)
+        add_building_label(name, building_label_kind(tags, raw_name), ix, iy)
+
+    for nm, pkind, lat, lon in CURATED_PLACES:
+        px, py = project(lat, lon)
+        ix, iy = dm(px, py)
+        if abs(ix) > 22800 or abs(iy) > 17750:
+            continue
+        add_building_label(nm, CURATED_LABEL_KIND.get(pkind, "shop"), ix, iy)
 
     # ---- labels: longest polyline per name and ref ----
     def poly_len(flat: list[int]) -> float:
@@ -444,6 +556,7 @@ def main() -> None:
         "waters": waters,
         "rails": rails,
         "places": places,
+        "buildingLabels": building_labels,
         "labels": labels,
         "refLabels": ref_labels,
     }
@@ -464,6 +577,7 @@ def main() -> None:
     print(f"  areas: {n_area} {dict((k, len(v)) for k, v in areas_by_kind.items())}")
     print(f"  waters: {len(waters)}  rails: {len(rails)}")
     print(f"  places: {len(places)} {[p[0] for p in places]}")
+    print(f"  building labels: {len(building_labels)}")
     print(f"  labels: {len(labels)}  ref labels: {len(ref_labels)}  minx={minx} maxx={maxx}")
 
 
