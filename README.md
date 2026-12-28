@@ -34,10 +34,13 @@ Any static host works: the whole game is `index.html`, `style.css`, `js/`,
 | Mode | What it is |
 | --- | --- |
 | **Courier Shift** | 90 seconds on the clock. Drive to the amber **PICK UP** marker, then to the cyan **DROP OFF** marker. Each delivery adds score and time; the shift ends when the clock hits zero. Best shift is saved locally. |
+| **Police Pursuit** | 90 seconds to chase down a getaway car. Follow the red suspect marker, ram it to break its integrity and end the chase; a suspect pinned at low speed is boxed in. Best pursuit is saved locally. |
 | **Free Roam** | No clock, no parcels. The HUD shows distance driven and top speed instead. |
 
 The dotted line on the road and on the minimap is the route to your current
-target. If the target is off-screen, the edge badge points towards it.
+target. If the target is off-screen, the edge badge points towards it. In
+Police Pursuit the route follows the fleeing suspect, and the suspect's
+integrity bar sits under the timer in the mission card.
 
 The main map starts in **car-up** mode: it rotates smoothly as you drive so the
 car always faces the top of the screen. Press `C` (or tap the `CAR UP` button)

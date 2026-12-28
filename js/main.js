@@ -21,7 +21,7 @@
       menu: $('overlay-menu'), pause: $('overlay-pause'), over: $('overlay-over'),
       modeLabel: $('mode-label'), missionCard: $('mission-card'), missionTag: $('mission-tag'),
       missionName: $('mission-name'), missionDist: $('mission-dist'), missionMeta: $('mission-meta'),
-      timer: $('timer'), timerFill: $('timer-fill'),
+      timer: $('timer'), timerFill: $('timer-fill'), timerLabel: $('timer-label'), pursuitFill: $('pursuit-fill'),
       scoreLabel: $('score-label'), deliveriesLabel: $('deliveries-label'),
       score: $('score'), deliveries: $('deliveries'),
       speed: $('speed'), gear: $('gear'), speedFill: $('speed-fill'), street: $('street'), speedCard: $('speed-card'),
@@ -29,12 +29,16 @@
       offroad: $('offroad-warn'), hint: $('controls-hint'), toast: $('toast'),
       targetBadge: $('target-badge'), tbTag: $('tb-tag'), tbName: $('tb-name'), tbDist: $('tb-dist'),
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
-      btnStart: $('btn-start'), btnFree: $('btn-free'),
-      btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'), pauseCopy: $('pause-copy'),
+      btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
+      btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'),
+      pauseCopy: $('pause-copy'), pauseKicker: $('pause-kicker'),
+      overKicker: $('over-kicker'), overTitle: $('over-title'), overScoreLabel: $('over-score-label'),
+      overStat1Label: $('over-stat1-label'), overStat4Label: $('over-stat4-label'),
       overScore: $('over-score'), newBest: $('new-best'), overDeliveries: $('over-deliveries'),
       overDistance: $('over-distance'), overTop: $('over-top'), overBest: $('over-best'),
       btnAgain: $('btn-again'), btnOverFree: $('btn-over-free'), btnOverMenu: $('btn-over-menu'),
-      briefBest: $('brief-best'), briefStreets: $('brief-streets'), briefPlaces: $('brief-places'),
+      briefBest: $('brief-best'), briefPoliceBest: $('brief-police-best'),
+      briefStreets: $('brief-streets'), briefPlaces: $('brief-places'),
       touch: $('touch'),
     };
 
@@ -52,12 +56,21 @@
       }
     } catch (_) { /* ignore */ }
     const saveBest = () => { try { localStorage.setItem(C.BEST_KEY, JSON.stringify(best)); } catch (_) { /* ignore */ } };
+    let bestPolice = { score: 0, timeLeft: 0 };
+    try {
+      const raw = localStorage.getItem(C.POLICE_BEST_KEY);
+      if (raw) {
+        const b = JSON.parse(raw);
+        if (b && Number.isFinite(b.score)) bestPolice = { score: Math.max(0, b.score), timeLeft: Number(b.timeLeft) || 0 };
+      }
+    } catch (_) { /* ignore */ }
+    const saveBestPolice = () => { try { localStorage.setItem(C.POLICE_BEST_KEY, JSON.stringify(bestPolice)); } catch (_) { /* ignore */ } };
 
     // ── state ──────────────────────────────────────────────────────────────
     const game = {
       state: 'menu', mode: 'menu', phase: null, target: null, targetPlace: null,
-      score: 0, deliveries: 0, timeLeft: C.SHIFT_START, route: null, routeDist: 0, legDist: 0,
-      time: 0, shake: 0, timeScale: 1,
+      score: 0, deliveries: 0, ramHits: 0, timeLeft: C.SHIFT_START, route: null, routeDist: 0, legDist: 0,
+      time: 0, shake: 0, timeScale: 1, suspect: null,
       car: { x: W.startPoint.x, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, steer: 0, speed: 0, vf: 0, braking: false, drifting: false, offroad: false, near: null },
       cam: { x: 0, y: 0, zoom: 2.6, rot: 0 },
       skids: [], particles: [], bursts: [],
@@ -179,7 +192,9 @@
     // ── best / labels ──────────────────────────────────────────────────────
     function updateBestUi() {
       el.briefBest.textContent = best.score > 0 ? `${fmtInt(best.score)} pts · ${best.deliveries} drops` : '—';
-      el.overBest.textContent = fmtInt(best.score);
+      el.briefPoliceBest.textContent = bestPolice.score > 0 ? `${fmtInt(bestPolice.score)} pts · ${fmtTime(bestPolice.timeLeft)} left` : '—';
+      if (game.mode === 'police') el.overBest.textContent = fmtInt(bestPolice.score);
+      else el.overBest.textContent = fmtInt(best.score);
     }
 
     function measureUi() {
@@ -258,6 +273,19 @@
     }
 
     function recalcRoute() {
+      if (game.mode === 'police' && game.suspect) {
+        const near = W.nearestRoad(game.car.x, game.car.y, 12);
+        const sn = W.nearestRoad(game.suspect.x, game.suspect.y, 12);
+        if (!near || !sn) return;
+        const r = W.findRoute(
+          { x: near.qx, y: near.qy, segId: near.segId },
+          { x: sn.qx, y: sn.qy, segId: sn.segId },
+        );
+        if (!r) return;
+        game.route = [[game.car.x, game.car.y], ...r.points];
+        game.routeDist = r.dist + Math.hypot(near.qx - game.car.x, near.qy - game.car.y);
+        return;
+      }
       if (game.mode !== 'shift' || !game.targetPlace) return;
       const near = W.nearestRoad(game.car.x, game.car.y, 12);
       if (!near) return;
@@ -269,12 +297,26 @@
 
     function refreshMission() {
       const shift = game.mode === 'shift';
-      const low = shift && game.timeLeft <= 15;
+      const police = game.mode === 'police';
+      const low = (shift || police) && game.timeLeft <= 15;
       game._low = low;
+      if (police) {
+        el.missionCard.className = `mission-card police${low ? ' low' : ''}`;
+        el.missionTag.textContent = 'SUSPECT';
+        el.missionName.textContent = game.suspect ? 'Getaway car' : '—';
+        setText(el.tbTag, 'SUSPECT');
+        setText(el.tbName, 'Getaway car');
+        el.targetBadge.classList.remove('carry', 'pickup');
+        el.targetBadge.classList.add('police');
+        badgeWidth = el.targetBadge.offsetWidth || badgeWidth;
+        return;
+      }
+      el.targetBadge.classList.remove('police');
       if (!shift) {
         el.missionCard.className = 'mission-card free';
         el.missionTag.textContent = 'FREE ROAM';
         el.missionName.textContent = 'Explore Hrubieszów';
+        el.targetBadge.classList.remove('carry', 'pickup');
         return;
       }
       const carry = game.phase === 'carry';
@@ -511,6 +553,267 @@
       game._routeTimer = 0.4;
     }
 
+    // ── police pursuit ─────────────────────────────────────────────────────
+    const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+    function snapPoint(x, y, ring = 8) {
+      const n = W.nearestRoad(x, y, ring);
+      if (!n) return null;
+      return { x: n.qx, y: n.qy, segId: n.segId, heading: n.heading };
+    }
+
+    function chooseSuspectSpawn() {
+      const from = W.startPoint;
+      const opts = [];
+      for (let i = 0; i < W.places.length; i++) {
+        const p = W.places[i];
+        const r = W.findRoute(from, p);
+        if (!r) continue;
+        if (r.dist < 120 || r.dist > 900) continue;
+        opts.push({ i, p, dist: r.dist });
+      }
+      if (!opts.length) {
+        for (let i = 0; i < W.places.length; i++) {
+          const p = W.places[i];
+          const r = W.findRoute(from, p);
+          if (r && r.dist >= 60) opts.push({ i, p, dist: r.dist });
+        }
+      }
+      if (!opts.length) return null;
+      const pool = opts.filter((o) => o.dist >= 180 && o.dist <= 540);
+      const list = pool.length ? pool : opts;
+      const pick = list[Math.floor(Math.random() * list.length)];
+      const snap = snapPoint(pick.p.x, pick.p.y, 8);
+      if (!snap) return null;
+      return { ...snap, name: pick.p.name, placeIndex: pick.i };
+    }
+
+    function pickSuspectDestination(suspect) {
+      const fromSnap = snapPoint(suspect.x, suspect.y, 8);
+      if (!fromSnap) return false;
+      const opts = [];
+      for (let i = 0; i < W.places.length; i++) {
+        if (i === suspect.destIndex) continue;
+        const p = W.places[i];
+        if (Math.hypot(p.x - suspect.x, p.y - suspect.y) < 90) continue;
+        const snap = snapPoint(p.x, p.y, 6);
+        if (!snap) continue;
+        const r = W.findRoute(fromSnap, snap);
+        if (!r || r.dist < 120) continue;
+        const awayFromCop = Math.hypot(p.x - game.car.x, p.y - game.car.y);
+        opts.push({ i, snap, points: r.points, score: r.dist + awayFromCop * 0.45 + Math.random() * 260 });
+      }
+      if (!opts.length) return false;
+      opts.sort((a, b) => b.score - a.score);
+      const pick = opts[Math.floor(Math.random() * Math.min(4, opts.length))];
+      suspect.route = [[suspect.x, suspect.y], ...pick.points];
+      suspect.routeIdx = 1;
+      suspect.destIndex = pick.i;
+      suspect.destX = pick.snap.x;
+      suspect.destY = pick.snap.y;
+      return true;
+    }
+
+    function spawnSuspect() {
+      const sp = chooseSuspectSpawn();
+      if (!sp) return null;
+      const suspect = {
+        x: sp.x, y: sp.y, h: sp.heading, vx: 0, vy: 0, speed: 0, steer: 0,
+        braking: false, drifting: false, offroad: false,
+        route: null, routeIdx: 1, destIndex: -1, destX: sp.x, destY: sp.y,
+        health: 100, maxHealth: 100, stagger: 0, hitCooldown: 0, rerouteTimer: 0, smokeAcc: 0, _boxed: 0,
+        name: 'Getaway car',
+      };
+      pickSuspectDestination(suspect);
+      if (!suspect.route) suspect.route = [[suspect.x, suspect.y]];
+      if (suspect.route[1]) {
+        const wp = suspect.route[1];
+        suspect.h = Math.atan2(wp[1] - suspect.y, wp[0] - suspect.x);
+      }
+      return suspect;
+    }
+
+    function updateSuspect(dt) {
+      const s = game.suspect, car = game.car;
+      if (!s) return;
+      s.hitCooldown = Math.max(0, s.hitCooldown - dt);
+      s.stagger = Math.max(0, s.stagger - dt);
+      s.rerouteTimer -= dt;
+      if (s.rerouteTimer <= 0) {
+        s.rerouteTimer = 5 + Math.random() * 3;
+        if (s.routeIdx >= s.route.length - 1) pickSuspectDestination(s);
+      }
+      let wp = s.route && s.route[s.routeIdx];
+      if (!wp) {
+        pickSuspectDestination(s);
+        wp = s.route && s.route[s.routeIdx];
+      }
+      if (!wp) { s.speed = damp(s.speed, 0, 3, dt); return; }
+      let dx = wp[0] - s.x, dy = wp[1] - s.y;
+      let dist = Math.hypot(dx, dy);
+      while (dist < 5 && s.routeIdx < s.route.length - 1) {
+        s.routeIdx++;
+        wp = s.route[s.routeIdx];
+        dx = wp[0] - s.x; dy = wp[1] - s.y;
+        dist = Math.hypot(dx, dy);
+      }
+      if (s.routeIdx >= s.route.length - 1 && dist < 5) {
+        if (pickSuspectDestination(s) && s.route[1]) {
+          wp = s.route[1];
+          dx = wp[0] - s.x; dy = wp[1] - s.y; dist = Math.hypot(dx, dy);
+        }
+      }
+      const desired = Math.atan2(dy, dx);
+      const diff = wrapAngle(desired - s.h);
+      const maxTurn = (4.4 + (s.speed < 8 ? 1.5 : 0)) * dt;
+      s.h = wrapAngle(s.h + clamp(diff, -maxTurn, maxTurn));
+
+      // Ease off for corners and apply light rubber-banding so the chase stays close.
+      let targetSpeed = 24;
+      if (s.route[s.routeIdx + 1]) {
+        const n = s.route[s.routeIdx + 1];
+        const a1 = Math.atan2(dy, dx);
+        const a2 = Math.atan2(n[1] - wp[1], n[0] - wp[0]);
+        const turn = Math.abs(wrapAngle(a2 - a1));
+        if (turn > 0.55) targetSpeed = 13.5;
+        if (turn > 1.1) targetSpeed = 9.5;
+        if (turn > 0.55 && dist < 18) targetSpeed = Math.min(targetSpeed, 10.5);
+      }
+      if (Math.abs(diff) > 0.65) targetSpeed = Math.min(targetSpeed, 13.5);
+      const copDist = Math.hypot(car.x - s.x, car.y - s.y);
+      if (copDist > 150) targetSpeed *= 0.78;
+      if (copDist > 300) targetSpeed *= 0.65;
+      if (s.stagger > 0) targetSpeed *= 0.22;
+      if (s.health < 45) targetSpeed *= 0.88;
+
+      s.speed = damp(s.speed, targetSpeed, s.stagger > 0 ? 7 : 2.1, dt);
+      const c = Math.cos(s.h), sn = Math.sin(s.h);
+      s.vx = c * s.speed;
+      s.vy = sn * s.speed;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      const nextWp = s.route[s.routeIdx + 1];
+      s.braking = s.stagger > 0 || !!(nextWp && dist < 14 && s.speed > 11);
+      s.drifting = Math.abs(diff) > 0.35 && s.speed > 10;
+      const b = W.bounds;
+      s.x = clamp(s.x, b.minX + 24, b.maxX - 24);
+      s.y = clamp(s.y, b.minY + 24, b.maxY - 24);
+
+      // Tyre / damage smoke.
+      if (s.stagger > 0 || s.health < 50) {
+        s.smokeAcc += dt * (s.stagger > 0 ? 26 : 10);
+        while (s.smokeAcc >= 1) {
+          s.smokeAcc -= 1;
+          game.particles.push({
+            x: s.x - c * 1.7 + (Math.random() - 0.5) * 1.2,
+            y: s.y - sn * 1.7 + (Math.random() - 0.5) * 1.2,
+            vx: (Math.random() - 0.5) * 2.4 - s.vx * 0.1,
+            vy: (Math.random() - 0.5) * 2.4 - s.vy * 0.1,
+            life: 0.7 + Math.random() * 0.5, maxLife: 1.2,
+            size: 0.6 + Math.random() * 0.7,
+            color: s.health < 25 ? '#6f6a63' : '#8f9894', alpha: 0.36,
+          });
+        }
+        if (game.particles.length > 260) game.particles.splice(0, game.particles.length - 260);
+      }
+    }
+
+    function updatePoliceCollision(dt) {
+      const s = game.suspect, car = game.car;
+      if (!s) return;
+      const dx = s.x - car.x, dy = s.y - car.y;
+      const dist = Math.hypot(dx, dy);
+      const minDist = 3.85;
+      if (dist >= 6.2) s._boxed = 0;
+
+      if (dist < minDist && dist > 1e-4) {
+        const nx = dx / dist, ny = dy / dist;
+        const overlap = minDist - dist;
+        const sx = s.x + nx * overlap * 0.75, sy = s.y + ny * overlap * 0.75;
+        if (!W.hitsBuilding(sx, sy, s.h)) { s.x = sx; s.y = sy; }
+        const cx = car.x - nx * overlap * 0.35, cy = car.y - ny * overlap * 0.35;
+        if (!W.hitsBuilding(cx, cy, car.h)) { car.x = cx; car.y = cy; }
+
+        if (s.hitCooldown <= 0) {
+          const copClose = -(car.vx * nx + car.vy * ny);
+          const susAway = s.vx * nx + s.vy * ny;
+          const impact = Math.max(copClose - susAway, Math.hypot(car.vx - s.vx, car.vy - s.vy) * 0.5);
+          if (car.speed >= 2.2 || impact >= 2.2) {
+            s.hitCooldown = 0.42;
+            const dmg = Math.round(clamp(10 + impact * 1.75 + car.speed * 0.35, 12, 40));
+            s.health = Math.max(0, s.health - dmg);
+            s.stagger = 0.75;
+            s.speed *= 0.28;
+            s.vx *= 0.35;
+            s.vy *= 0.35;
+            game.ramHits += 1;
+            game.score = game.ramHits * 50;
+            setText(el.score, fmtInt(game.score));
+            setText(el.deliveries, String(game.ramHits));
+            const bounce = Math.min(impact * 0.28, 7);
+            car.vx -= nx * bounce;
+            car.vy -= ny * bounce;
+            game.shake = Math.max(game.shake, 8);
+            sound.crash();
+            const mx = (car.x + s.x) / 2, my = (car.y + s.y) / 2;
+            spawnSparks(mx, my, 14, '#ffd27a', 12);
+            game.bursts.push({ x: mx, y: my, t: game.time, color: '#ff5a4a' });
+            if (s.health <= 0) { endPolice(true); return; }
+            el.pursuitFill.style.width = `${(s.health / s.maxHealth * 100).toFixed(1)}%`;
+            showToast(`<strong>RAM!</strong><span>Suspect integrity <b>${s.health}%</b></span>`, 'warn', 1300);
+          }
+        }
+      }
+
+      // Box in a suspect that is pinned and nearly stopped.
+      if (dist < 6.5 && s.speed < 2.2) {
+        s._boxed = (s._boxed || 0) + dt;
+        if (s._boxed > 1.0) { s.health = 0; endPolice(true); }
+      } else if (s.speed >= 2.2) {
+        s._boxed = 0;
+      }
+    }
+
+    function endPolice(caught) {
+      if (game.state !== 'playing' || game.mode !== 'police') return;
+      game.state = 'gameover';
+      resetKeys();
+      sound.silence();
+      const timeLeft = Math.max(0, game.timeLeft);
+      if (caught) {
+        game.score = Math.round(1000 + timeLeft * 15 + game.ramHits * 50);
+        sound.caught();
+      } else {
+        game.score = game.ramHits * 50;
+        sound.gameover();
+      }
+      const isNew = caught && game.score > bestPolice.score;
+      if (isNew) {
+        bestPolice = { score: game.score, timeLeft };
+        saveBestPolice();
+      }
+      el.overKicker.textContent = caught ? 'PURSUIT COMPLETE' : "TIME'S UP";
+      el.overTitle.textContent = caught ? 'SUSPECT CAUGHT' : 'SUSPECT ESCAPED';
+      el.overScoreLabel.textContent = 'FINAL SCORE';
+      el.overScore.textContent = fmtInt(game.score);
+      el.newBest.textContent = 'NEW BEST PURSUIT';
+      el.newBest.classList.toggle('hidden', !isNew);
+      el.overStat1Label.textContent = caught ? 'TIME LEFT' : 'RAM HITS';
+      el.overDeliveries.textContent = caught ? fmtTime(timeLeft) : String(game.ramHits);
+      el.overDistance.textContent = `${(game.stats.distance / 1000).toFixed(1)} km`;
+      el.overTop.textContent = `${Math.round(game.stats.topSpeed)} km/h`;
+      el.overStat4Label.textContent = 'BEST PURSUIT';
+      el.overBest.textContent = fmtInt(bestPolice.score);
+      el.btnAgain.querySelector('span').textContent = 'PURSUIT AGAIN';
+      app.dataset.state = 'gameover';
+      el.over.classList.remove('hidden');
+      el.pause.classList.add('hidden');
+      hideBadge();
+      el.offroad.classList.remove('show');
+      el.speedCard.classList.remove('warn');
+      updateBestUi();
+    }
+
     // ── reset car to nearest road ──────────────────────────────────────────
     function resetCar() {
       if (game.state !== 'playing') return;
@@ -531,10 +834,10 @@
     }
 
     // ── HUD updates ────────────────────────────────────────────────────────
-    function updateShiftHud() {
+    function updateTimerHud(total) {
       const t = Math.max(0, game.timeLeft);
       setText(el.timer, fmtTime(t));
-      el.timerFill.style.width = `${(clamp(t / C.SHIFT_START, 0, 1) * 100).toFixed(1)}%`;
+      el.timerFill.style.width = `${(clamp(t / total, 0, 1) * 100).toFixed(1)}%`;
       const low = t <= 15;
       if (low !== game._low) {
         game._low = low;
@@ -576,7 +879,7 @@
     }
 
     function updateBadge() {
-      const show = game.state === 'playing' && game.mode === 'shift' && game.targetPlace;
+      const show = game.state === 'playing' && (game.mode === 'shift' || game.mode === 'police') && game.targetPlace;
       if (!show) { hideBadge(); return; }
       const p = game.targetPlace;
       const s = gfx.worldToScreen(p.x, p.y, game.cam);
@@ -637,6 +940,8 @@
 
     function showMenu() {
       game.state = 'menu'; game.mode = 'menu'; game.phase = null; game.target = null; game.targetPlace = null; game.route = null;
+      game.suspect = null; game.ramHits = 0;
+      el.targetBadge.classList.remove('police', 'carry', 'pickup');
       resetKeys();
       sound.silence();
       el.menu.classList.remove('hidden');
@@ -678,7 +983,8 @@
       game.mode = mode; game.state = 'playing';
       game.phase = mode === 'shift' ? 'pickup' : null;
       game.target = null; game.targetPlace = null; game.route = null; game.routeDist = 0; game.legDist = 0;
-      game.score = 0; game.deliveries = 0; game.timeLeft = C.SHIFT_START;
+      game.score = 0; game.deliveries = 0; game.ramHits = 0; game.suspect = null;
+      game.timeLeft = mode === 'police' ? C.PURSUIT_TIME : C.SHIFT_START;
       game.stats = { distance: 0, topSpeed: 0 };
       game.skids = []; game.particles = []; game.bursts = [];
       game.shake = 0; game._badgeOff = null; game._offroadShown = false; game._low = false;
@@ -706,6 +1012,7 @@
         el.modeLabel.textContent = 'COURIER SHIFT';
         el.scoreLabel.textContent = 'SCORE';
         el.deliveriesLabel.textContent = 'DELIVERIES';
+        el.timerLabel.textContent = 'SHIFT LEFT';
         setText(el.score, '0');
         setText(el.deliveries, '0');
         choosePickup(-1);
@@ -719,12 +1026,34 @@
           }
           snapCamera();
         }
-        updateShiftHud();
+        updateTimerHud(C.SHIFT_START);
         showToast('<strong>SHIFT STARTED</strong><span>Pick up the parcel — the clock is running.</span>', '', 2800);
+      } else if (mode === 'police') {
+        el.modeLabel.textContent = 'POLICE PURSUIT';
+        el.scoreLabel.textContent = 'SCORE';
+        el.deliveriesLabel.textContent = 'RAM HITS';
+        el.timerLabel.textContent = 'PURSUIT LEFT';
+        setText(el.score, '0');
+        setText(el.deliveries, '0');
+        game.suspect = spawnSuspect();
+        game.targetPlace = game.suspect;
+        refreshMission();
+        el.pursuitFill.style.width = '100%';
+        recalcRoute();
+        if (game.route && game.route.length > 1) {
+          for (let i = 1; i < game.route.length; i++) {
+            const dx = game.route[i][0] - car.x, dy = game.route[i][1] - car.y;
+            if (Math.hypot(dx, dy) > 16) { car.h = Math.atan2(dy, dx); break; }
+          }
+          snapCamera();
+        }
+        updateTimerHud(C.PURSUIT_TIME);
+        showToast('<strong>PURSUIT STARTED</strong><span>Ram the getaway car to end the chase.</span>', 'warn', 3200);
       } else {
         el.modeLabel.textContent = 'FREE ROAM';
         el.scoreLabel.textContent = 'DISTANCE';
         el.deliveriesLabel.textContent = 'TOP SPEED';
+        el.timerLabel.textContent = 'SHIFT LEFT';
         setText(el.score, '0.00 km');
         setText(el.deliveries, '0 km/h');
         refreshMission();
@@ -740,8 +1069,19 @@
       app.dataset.state = 'paused';
       resetKeys();
       sound.silence();
-      el.pauseCopy.textContent = game.mode === 'shift' ? 'The clock is stopped. Hrubieszów will wait.' : 'Free roam is on hold. The streets will wait.';
-      el.btnPauseRestart.querySelector('span').textContent = game.mode === 'shift' ? 'RESTART SHIFT' : 'RESTART';
+      if (game.mode === 'police') {
+        el.pauseKicker.textContent = 'PURSUIT ON HOLD';
+        el.pauseCopy.textContent = 'The chase is paused. The suspect will wait.';
+        el.btnPauseRestart.querySelector('span').textContent = 'RESTART PURSUIT';
+      } else if (game.mode === 'shift') {
+        el.pauseKicker.textContent = 'TAKE A BREATH';
+        el.pauseCopy.textContent = 'The clock is stopped. Hrubieszów will wait.';
+        el.btnPauseRestart.querySelector('span').textContent = 'RESTART SHIFT';
+      } else {
+        el.pauseKicker.textContent = 'TAKE A BREATH';
+        el.pauseCopy.textContent = 'Free roam is on hold. The streets will wait.';
+        el.btnPauseRestart.querySelector('span').textContent = 'RESTART';
+      }
       el.pause.classList.remove('hidden');
     }
     function resumeGame() {
@@ -769,6 +1109,13 @@
         best = { score: game.score, deliveries: game.deliveries };
         saveBest();
       }
+      el.overKicker.textContent = "TIME'S UP";
+      el.overTitle.textContent = 'SHIFT OVER';
+      el.overScoreLabel.textContent = 'FINAL SCORE';
+      el.newBest.textContent = 'NEW BEST SHIFT';
+      el.overStat1Label.textContent = 'DELIVERIES';
+      el.overStat4Label.textContent = 'BEST SHIFT';
+      el.btnAgain.querySelector('span').textContent = 'DRIVE AGAIN';
       el.overScore.textContent = fmtInt(game.score);
       el.newBest.classList.toggle('hidden', !isNew);
       el.overDeliveries.textContent = String(game.deliveries);
@@ -802,7 +1149,27 @@
           recalcRoute();
         }
         checkTarget();
-        updateShiftHud();
+        updateTimerHud(C.SHIFT_START);
+      } else if (game.mode === 'police') {
+        game.timeLeft -= dt;
+        if (game.timeLeft <= 0) { endPolice(false); return; }
+        const sec = Math.ceil(game.timeLeft);
+        if (game.timeLeft <= 10 && sec !== game._lastTick) {
+          game._lastTick = sec;
+          sound.beep(sec <= 3);
+        }
+        updateSuspect(dt);
+        updatePoliceCollision(dt);
+        if (game.state !== 'playing') return;
+        game._routeTimer -= dt;
+        if (game._routeTimer <= 0) {
+          game._routeTimer = 0.45;
+          recalcRoute();
+        }
+        updateTimerHud(C.PURSUIT_TIME);
+        if (game.suspect) {
+          el.pursuitFill.style.width = `${(clamp(game.suspect.health / game.suspect.maxHealth, 0, 1) * 100).toFixed(1)}%`;
+        }
       }
 
       updateParticles(dt);
@@ -817,6 +1184,7 @@
         offroad: game.car.offroad,
         drifting: game.car.drifting,
         braking: game.car.braking,
+        siren: game.mode === 'police' && !!game.suspect,
       });
     }
 
@@ -881,7 +1249,7 @@
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
         else if (game.state === 'paused') { e.preventDefault(); resumeGame(); }
-        else if (game.state === 'gameover') { e.preventDefault(); startRun('shift'); }
+        else if (game.state === 'gameover') { e.preventDefault(); startRun(game.mode === 'police' ? 'police' : 'shift'); }
       }
     });
 
@@ -930,14 +1298,15 @@
     // Buttons.
     const bindClick = (node, fn) => node.addEventListener('click', (e) => { e.preventDefault(); node.blur(); fn(); });
     bindClick(el.btnStart, () => startRun('shift'));
+    bindClick(el.btnPolice, () => startRun('police'));
     bindClick(el.btnFree, () => startRun('free'));
     bindClick(el.btnSound, () => { toggleSound(); el.btnSound.blur(); });
     bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
     bindClick(el.btnPause, () => { togglePause(); el.btnPause.blur(); });
     bindClick(el.btnResume, () => resumeGame());
-    bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : 'shift'));
+    bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : game.mode === 'police' ? 'police' : 'shift'));
     bindClick(el.btnPauseMenu, () => showMenu());
-    bindClick(el.btnAgain, () => startRun('shift'));
+    bindClick(el.btnAgain, () => startRun(game.mode === 'police' ? 'police' : 'shift'));
     bindClick(el.btnOverFree, () => startRun('free'));
     bindClick(el.btnOverMenu, () => showMenu());
 

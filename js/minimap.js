@@ -114,7 +114,8 @@
 
       const { car, route, phase, targetPlace, time } = game;
       if (!car) return;
-      const color = phase === 'carry' ? '#5de4d3' : '#ffc857';
+      const police = game.mode === 'police';
+      const color = police ? '#ff5a4a' : phase === 'carry' ? '#5de4d3' : '#ffc857';
       ctx.save();
       ctx.beginPath();
       ctx.rect(r.x, r.y, r.w, r.h);
@@ -137,7 +138,7 @@
         ctx.setLineDash([]);
       }
 
-      if (targetPlace) {
+      if (targetPlace && !police) {
         const x = this.px(targetPlace.x), y = this.py(targetPlace.y);
         const pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
         ctx.fillStyle = hexA(color, 0.16 + 0.14 * pulse);
@@ -155,12 +156,36 @@
         ctx.fill();
       }
 
+      if (police && game.suspect) {
+        const sx = this.px(game.suspect.x), sy = this.py(game.suspect.y);
+        const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+        ctx.fillStyle = hexA('#ff5a4a', 0.16 + 0.14 * pulse);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 16 + pulse * 5, 0, TAU);
+        ctx.fill();
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(game.suspect.h);
+        ctx.fillStyle = '#ff5a4a';
+        ctx.strokeStyle = '#071013';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-8, -8);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-8, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
       // Car arrow.
       const x = this.px(car.x), y = this.py(car.y);
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(car.h);
-      ctx.fillStyle = '#ff6b4a';
+      ctx.fillStyle = police ? '#eaf1ff' : '#ff6b4a';
       ctx.strokeStyle = '#071013';
       ctx.lineWidth = 4;
       ctx.beginPath();

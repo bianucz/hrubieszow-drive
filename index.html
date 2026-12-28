@@ -43,10 +43,11 @@
         <div class="mission-meta" id="mission-meta">
           <div class="timer-wrap">
             <span class="timer" id="timer">01:30</span>
-            <span class="timer-label">SHIFT LEFT</span>
+            <span class="timer-label" id="timer-label">SHIFT LEFT</span>
           </div>
           <div class="timer-bar"><i id="timer-fill"></i></div>
         </div>
+        <div class="pursuit-bar" id="pursuit-bar" aria-hidden="true"><i id="pursuit-fill"></i></div>
       </div>
 
       <div class="top-right">
@@ -129,9 +130,10 @@
         <span class="hero-city">HRUBIESZÓW</span>
         <span class="hero-drive"><em>DRIVE</em><span class="hero-sub">KURIER MIEJSKI</span></span>
       </h1>
-      <p class="hero-copy">A tiny open-world courier game on the real streets of Hrubieszów. Pick up the parcel, thread the streets, and deliver before the clock runs out.</p>
+      <p class="hero-copy">A tiny open-world driving game on the real streets of Hrubieszów. Run the courier shift, chase a getaway car as police, or just roam free.</p>
       <div class="menu-actions">
         <button id="btn-start" class="btn btn-primary" type="button"><span>START SHIFT</span><kbd>ENTER</kbd></button>
+        <button id="btn-police" class="btn btn-police" type="button"><span>POLICE PURSUIT</span></button>
         <button id="btn-free" class="btn btn-ghost" type="button"><span>FREE ROAM</span></button>
       </div>
       <div class="controls-row" aria-label="Controls">
@@ -157,10 +159,15 @@
         <div class="brief-how">
           <div><span class="how-dot pickup"></span><p><strong>Pick up</strong> the parcel at the amber marker.</p></div>
           <div><span class="how-dot drop"></span><p><strong>Deliver</strong> it to the cyan marker for points and extra time.</p></div>
+          <div><span class="how-dot police"></span><p><strong>Police pursuit</strong> chase the getaway car and ram it to end the chase before time runs out.</p></div>
         </div>
         <div class="brief-best">
           <span>BEST SHIFT</span>
           <strong id="brief-best">—</strong>
+        </div>
+        <div class="brief-best">
+          <span>BEST PURSUIT</span>
+          <strong id="brief-police-best">—</strong>
         </div>
       </div>
       <div class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
@@ -172,7 +179,7 @@
   <!-- ───────────── PAUSE ───────────── -->
   <section id="overlay-pause" class="overlay overlay-center hidden" aria-label="Paused">
     <div class="dialog">
-      <div class="dialog-kicker">TAKE A BREATH</div>
+      <div class="dialog-kicker" id="pause-kicker">TAKE A BREATH</div>
       <h2 class="dialog-title">PAUSED</h2>
       <p class="dialog-copy" id="pause-copy">The clock is stopped. Hrubieszów will wait.</p>
       <div class="dialog-actions">
@@ -186,18 +193,18 @@
   <!-- ───────────── GAME OVER ───────────── -->
   <section id="overlay-over" class="overlay overlay-center hidden" aria-label="Shift over">
     <div class="dialog dialog-over">
-      <div class="dialog-kicker">TIME'S UP</div>
-      <h2 class="dialog-title">SHIFT OVER</h2>
+      <div class="dialog-kicker" id="over-kicker">TIME'S UP</div>
+      <h2 class="dialog-title" id="over-title">SHIFT OVER</h2>
       <div class="over-score">
-        <span class="over-score-label">FINAL SCORE</span>
+        <span class="over-score-label" id="over-score-label">FINAL SCORE</span>
         <span class="over-score-value" id="over-score">0</span>
         <span class="new-best hidden" id="new-best">NEW BEST SHIFT</span>
       </div>
       <div class="over-stats">
-        <div><span>DELIVERIES</span><b id="over-deliveries">0</b></div>
+        <div><span id="over-stat1-label">DELIVERIES</span><b id="over-deliveries">0</b></div>
         <div><span>DISTANCE</span><b id="over-distance">0.0 km</b></div>
         <div><span>TOP SPEED</span><b id="over-top">0 km/h</b></div>
-        <div><span>BEST SHIFT</span><b id="over-best">0</b></div>
+        <div><span id="over-stat4-label">BEST SHIFT</span><b id="over-best">0</b></div>
       </div>
       <div class="dialog-actions">
         <button id="btn-again" class="btn btn-primary" type="button"><span>DRIVE AGAIN</span><kbd>ENTER</kbd></button>

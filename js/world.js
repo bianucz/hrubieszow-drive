@@ -27,11 +27,13 @@
 
   const C = (HD.C = HD.C || {});
   C.SHIFT_START = 90;
+  C.PURSUIT_TIME = 90;
   C.PICKUP_RADIUS = 6.5;
   C.MAX_SPEED = 34; // m/s ≈ 122 km/h
   C.WHEELBASE = 2.6;
   C.ROAD_WIDTHS = [10.4, 8.8, 7.4, 6.3, 5.3]; // primary, secondary, tertiary, residential, living
   C.BEST_KEY = 'hrubieszow-drive-best-v1';
+  C.POLICE_BEST_KEY = 'hrubieszow-drive-police-best-v1';
   C.MUTE_KEY = 'hrubieszow-drive-muted-v1';
   C.CAM_KEY = 'hrubieszow-drive-camera-v1';
 

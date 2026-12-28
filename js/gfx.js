@@ -172,12 +172,35 @@
         this.drawSkids(ctx, game, time);
         this.drawBursts(ctx, game, time);
         this.drawHeadlights(ctx, game.car);
+        if (game.suspect) this.drawHeadlights(ctx, game.suspect);
         if (game.route && game.route.length > 1) this.drawRoute(ctx, game, time);
         this.drawParticles(ctx, game);
-        if (game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
-        this.drawCar(ctx, game.car);
+        if (game.mode === 'shift' && game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
+        if (game.suspect) {
+          this.drawSuspectRing(ctx, game.suspect, time);
+          this.drawCar(ctx, game.suspect, 'suspect', time);
+        }
+        this.drawCar(ctx, game.car, game.mode === 'police' ? 'police' : 'courier', time);
         ctx.restore();
       }
+    }
+
+    drawSuspectRing(ctx, s, time) {
+      const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+      ctx.save();
+      const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, 9 + pulse * 2);
+      g.addColorStop(0, 'rgba(255,90,74,0.22)');
+      g.addColorStop(1, 'rgba(255,90,74,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 9 + pulse * 2, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,90,74,${0.35 + 0.35 * pulse})`;
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 4.4 + pulse * 1.1, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
     }
 
     drawBuildingLabels(ctx, game, zoom) {
@@ -519,7 +542,7 @@
       const r = game.route;
       if (!r || r.length < 2) return;
       const carry = game.phase === 'carry';
-      const color = carry ? '#5de4d3' : '#ffc857';
+      const color = game.mode === 'police' ? '#ff5a4a' : carry ? '#5de4d3' : '#ffc857';
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -625,9 +648,10 @@
       ctx.restore();
     }
 
-    drawCar(ctx, car) {
+    drawCar(ctx, car, style = 'courier', time = 0) {
       const h = car.h;
-      const c = Math.cos(h), s = Math.sin(h);
+      const police = style === 'police';
+      const suspect = style === 'suspect';
       ctx.save();
 
       // Ground shadow (world offset down-right).
@@ -658,32 +682,55 @@
       wheel(-1.33, 0.95, 0);
 
       // Mirrors.
-      ctx.fillStyle = '#e14c38';
+      ctx.fillStyle = police ? '#2f5fc4' : suspect ? '#7a1b15' : '#e14c38';
       rr(ctx, 0.66, -1.1, 0.3, 0.18, 0.07); ctx.fill();
       rr(ctx, 0.66, 0.92, 0.3, 0.18, 0.07); ctx.fill();
 
       // Body.
       const body = ctx.createLinearGradient(0, -0.95, 0, 0.95);
-      body.addColorStop(0, '#ff8c66');
-      body.addColorStop(0.45, '#ff6549');
-      body.addColorStop(1, '#d84130');
+      if (police) {
+        body.addColorStop(0, '#f6fafc');
+        body.addColorStop(0.45, '#dce8ef');
+        body.addColorStop(1, '#b3c8d6');
+      } else if (suspect) {
+        body.addColorStop(0, '#ff5d48');
+        body.addColorStop(0.45, '#dc3a2c');
+        body.addColorStop(1, '#8f2018');
+      } else {
+        body.addColorStop(0, '#ff8c66');
+        body.addColorStop(0.45, '#ff6549');
+        body.addColorStop(1, '#d84130');
+      }
       ctx.fillStyle = body;
-      ctx.strokeStyle = '#4b1811';
+      ctx.strokeStyle = police ? '#263c58' : suspect ? '#3d0f0c' : '#4b1811';
       ctx.lineWidth = 0.1;
       rr(ctx, -2.12, -0.94, 4.24, 1.88, 0.68);
       ctx.fill();
       ctx.stroke();
 
-      // Racing stripes, clipped to the body.
+      // Livery stripes, clipped to the body.
       ctx.save();
       rr(ctx, -2.12, -0.94, 4.24, 1.88, 0.68);
       ctx.clip();
-      ctx.fillStyle = 'rgba(255, 239, 207, 0.92)';
-      ctx.fillRect(-2.12, -0.25, 4.24, 0.17);
-      ctx.fillRect(-2.12, 0.08, 4.24, 0.17);
-      // Nose shade.
-      ctx.fillStyle = 'rgba(70, 18, 12, 0.18)';
-      ctx.fillRect(1.86, -0.94, 0.3, 1.88);
+      if (police) {
+        ctx.fillStyle = '#2f63d9';
+        ctx.fillRect(-2.12, -0.94, 4.24, 0.24);
+        ctx.fillRect(-2.12, 0.7, 4.24, 0.24);
+        ctx.fillStyle = 'rgba(24, 48, 92, 0.22)';
+        ctx.fillRect(1.66, -0.94, 0.5, 1.88);
+      } else if (suspect) {
+        ctx.fillStyle = 'rgba(22, 14, 14, 0.62)';
+        ctx.fillRect(-2.12, -0.25, 4.24, 0.17);
+        ctx.fillRect(-2.12, 0.08, 4.24, 0.17);
+        ctx.fillStyle = 'rgba(52, 10, 8, 0.28)';
+        ctx.fillRect(1.86, -0.94, 0.3, 1.88);
+      } else {
+        ctx.fillStyle = 'rgba(255, 239, 207, 0.92)';
+        ctx.fillRect(-2.12, -0.25, 4.24, 0.17);
+        ctx.fillRect(-2.12, 0.08, 4.24, 0.17);
+        ctx.fillStyle = 'rgba(70, 18, 12, 0.18)';
+        ctx.fillRect(1.86, -0.94, 0.3, 1.88);
+      }
       ctx.restore();
 
       // Side glass strips.
@@ -693,11 +740,11 @@
 
       // Windscreen + rear window.
       const glass = ctx.createLinearGradient(0, -0.7, 0, 0.7);
-      glass.addColorStop(0, '#2b4854');
+      glass.addColorStop(0, police ? '#31536b' : '#2b4854');
       glass.addColorStop(0.5, '#13232b');
       glass.addColorStop(1, '#1c323c');
       ctx.fillStyle = glass;
-      ctx.strokeStyle = '#59231b';
+      ctx.strokeStyle = police ? '#3a5776' : suspect ? '#3e1410' : '#59231b';
       ctx.lineWidth = 0.08;
       rr(ctx, 0.46, -0.7, 0.64, 1.4, 0.24); ctx.fill(); ctx.stroke();
       rr(ctx, -1.4, -0.64, 0.62, 1.28, 0.22); ctx.fill(); ctx.stroke();
@@ -711,20 +758,51 @@
       ctx.lineTo(0.74, 0.0);
       ctx.stroke();
 
-      // Courier roof box.
-      ctx.fillStyle = '#ffe3a2';
-      ctx.strokeStyle = '#9a6a22';
-      ctx.lineWidth = 0.09;
-      rr(ctx, -0.19, -0.33, 0.48, 0.66, 0.13);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#16262c';
-      rr(ctx, -0.05, -0.21, 0.2, 0.42, 0.06);
-      ctx.fill();
-      ctx.fillStyle = '#ffc857';
-      ctx.beginPath();
-      ctx.arc(0.05, 0, 0.055, 0, TAU);
-      ctx.fill();
+      if (police) {
+        // Roof lightbar: red/blue halves with pulsing glow.
+        const phase = Math.sin(time * 14);
+        const red = phase > 0 ? 1 : 0.28;
+        const blue = phase > 0 ? 0.28 : 1;
+        ctx.fillStyle = '#0c1420';
+        rr(ctx, -0.2, -0.64, 0.4, 1.28, 0.15);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 60, 52, ${0.35 + 0.65 * red})`;
+        rr(ctx, -0.13, -0.56, 0.26, 0.5, 0.08); ctx.fill();
+        ctx.fillStyle = `rgba(70, 135, 255, ${0.35 + 0.65 * blue})`;
+        rr(ctx, -0.13, 0.06, 0.26, 0.5, 0.08); ctx.fill();
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const [side, col, a] of [[-0.3, '255, 60, 52', red], [0.3, '80, 140, 255', blue]]) {
+          const g = ctx.createRadialGradient(0, side, 0, 0, side, 2.9);
+          g.addColorStop(0, `rgba(${col}, ${0.34 * a})`);
+          g.addColorStop(1, `rgba(${col}, 0)`);
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, side, 2.9, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (suspect) {
+        // Dark roof panel.
+        ctx.fillStyle = 'rgba(16, 20, 24, 0.62)';
+        rr(ctx, -0.2, -0.34, 0.48, 0.68, 0.13);
+        ctx.fill();
+      } else {
+        // Courier roof box.
+        ctx.fillStyle = '#ffe3a2';
+        ctx.strokeStyle = '#9a6a22';
+        ctx.lineWidth = 0.09;
+        rr(ctx, -0.19, -0.33, 0.48, 0.66, 0.13);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#16262c';
+        rr(ctx, -0.05, -0.21, 0.2, 0.42, 0.06);
+        ctx.fill();
+        ctx.fillStyle = '#ffc857';
+        ctx.beginPath();
+        ctx.arc(0.05, 0, 0.055, 0, TAU);
+        ctx.fill();
+      }
 
       // Headlights.
       ctx.fillStyle = '#fff2c2';

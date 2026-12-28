@@ -80,6 +80,21 @@
       this.windGain.connect(this.master);
       this.windSrc.start();
 
+      // Police siren: quiet alternating two-tone while a pursuit is active.
+      this.sirenOsc = ctx.createOscillator();
+      this.sirenOsc.type = 'triangle';
+      this.sirenOsc.frequency.value = 700;
+      this.sirenFilter = ctx.createBiquadFilter();
+      this.sirenFilter.type = 'bandpass';
+      this.sirenFilter.frequency.value = 760;
+      this.sirenFilter.Q.value = 1.4;
+      this.sirenGain = ctx.createGain();
+      this.sirenGain.gain.value = 0;
+      this.sirenOsc.connect(this.sirenFilter);
+      this.sirenFilter.connect(this.sirenGain);
+      this.sirenGain.connect(this.master);
+      this.sirenOsc.start();
+
       this.ready = true;
     }
 
@@ -95,6 +110,7 @@
       this.engGain.gain.setTargetAtTime(0, t, 0.05);
       this.skidGain.gain.setTargetAtTime(0, t, 0.05);
       this.windGain.gain.setTargetAtTime(0, t, 0.08);
+      this.sirenGain.gain.setTargetAtTime(0, t, 0.05);
     }
 
     update(state) {
@@ -113,6 +129,13 @@
       this.skidFilter.frequency.setTargetAtTime(1050 + (state.offroad ? 280 : 0), t, 0.1);
       this.windGain.gain.setTargetAtTime(clamp(rpm * rpm * 0.075 + (state.offroad ? 0.03 : 0), 0, 0.1), t, 0.1);
       this.windFilter.frequency.setTargetAtTime(330 + rpm * 620, t, 0.1);
+      if (state.siren) {
+        const f = Math.sin(t * 8.5) > 0 ? 840 : 620;
+        this.sirenOsc.frequency.setTargetAtTime(f, t, 0.07);
+        this.sirenGain.gain.setTargetAtTime(0.018, t, 0.12);
+      } else {
+        this.sirenGain.gain.setTargetAtTime(0, t, 0.12);
+      }
     }
 
     tone(freq, dur, type = 'sine', vol = 0.12, delay = 0, slideTo = null) {
@@ -157,6 +180,7 @@
     crash() { this.noiseBurst(0.2, 0.22, 240, 0.7, 'lowpass'); this.tone(96, 0.16, 'sine', 0.14, 0, 48); }
     beep(high = false) { this.tone(high ? 980 : 680, 0.085, 'square', 0.04); }
     gameover() { [420, 350, 280, 210].forEach((f, i) => this.tone(f, 0.3, 'sawtooth', 0.05, i * 0.15)); }
+    caught() { [520, 660, 880, 1180].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.105, i * 0.08)); }
   }
 
   HD.sound = new GameSound();

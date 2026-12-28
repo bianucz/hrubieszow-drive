@@ -262,6 +262,29 @@ kbd {
 .mission-card.free .mission-dist { display: none; }
 .mission-card.free .mission-meta { display: none; }
 
+.mission-card.police { border-color: rgba(255, 107, 74, 0.35); }
+.mission-card.police .mission-tag { background: #ff5a4a; color: #0b1517; }
+.mission-card.police .mission-dist { color: #ff7a66; }
+.mission-card.police .timer-bar i { background: linear-gradient(90deg, #5b8dff, #8f6bff); }
+.mission-card.police.low .timer-bar i { background: var(--coral); }
+.pursuit-bar {
+  display: none;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.mission-card.police .pursuit-bar { display: block; }
+.pursuit-bar i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ff5a4a, #ffc857);
+  transition: width 0.16s linear;
+}
+
 /* Top right */
 .top-right {
   justify-self: end;
@@ -627,6 +650,10 @@ kbd {
   transform-origin: 50% 50%;
 }
 .target-badge.carry .tb-arrow { border-left-color: var(--cyan); }
+.target-badge.police { border-color: rgba(255, 90, 74, 0.55); }
+.target-badge.police .tb-tag { background: #ff5a4a; color: #0b1517; }
+.target-badge.police .tb-dist { color: #ff7a66; }
+.target-badge.police .tb-arrow { border-left-color: #ff5a4a; }
 .target-badge.offscreen .tb-arrow { display: block; transform: rotate(var(--ang, 0rad)); }
 
 /* ───────────── Menu overlay ───────────── */
@@ -799,6 +826,14 @@ kbd {
 }
 .btn-ghost:hover { background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.34); }
 .btn-ghost kbd { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); color: var(--text); }
+.btn-police {
+  background: rgba(74, 118, 255, 0.14);
+  border-color: rgba(118, 160, 255, 0.4);
+  color: #edf3ff;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.btn-police:hover { background: rgba(90, 132, 255, 0.24); border-color: rgba(140, 178, 255, 0.65); box-shadow: 0 18px 44px rgba(70, 110, 255, 0.18); }
 .btn-text {
   height: 46px;
   padding: 0 14px;
@@ -879,6 +914,7 @@ kbd {
 .brief-how strong { color: #eceae0; font-weight: 800; }
 .how-dot { flex: none; width: 9px; height: 9px; margin-top: 4px; border-radius: 50%; }
 .how-dot.pickup { background: var(--amber); box-shadow: 0 0 10px rgba(255, 200, 87, 0.55); }
+.how-dot.police { background: #ff5a4a; box-shadow: 0 0 10px rgba(255, 90, 74, 0.55); }
 .how-dot.drop { background: var(--cyan); box-shadow: 0 0 10px rgba(93, 228, 211, 0.55); }
 .brief-best { display: flex; justify-content: space-between; align-items: baseline; padding-top: 13px; }
 .brief-best span { font-size: 9px; font-weight: 800; letter-spacing: 0.18em; color: var(--dim); }
