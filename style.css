@@ -349,6 +349,7 @@ kbd {
 }
 .hud-btn:hover { background: rgba(22, 38, 43, 0.95); border-color: var(--line-strong); color: var(--text); }
 .hud-btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.hud-btn.active { color: var(--amber); border-color: rgba(255, 200, 87, 0.42); background: rgba(32, 27, 14, 0.9); }
 .hud-btn .dot {
   width: 6px;
   height: 6px;

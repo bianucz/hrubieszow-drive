@@ -29,6 +29,7 @@
       offroad: $('offroad-warn'), hint: $('controls-hint'), toast: $('toast'),
       targetBadge: $('target-badge'), tbTag: $('tb-tag'), tbName: $('tb-name'), tbDist: $('tb-dist'),
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
+      btnView: $('btn-view'), viewLabel: $('view-label'),
       btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
       btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'),
       pauseCopy: $('pause-copy'), pauseKicker: $('pause-kicker'),
@@ -72,7 +73,7 @@
       score: 0, deliveries: 0, ramHits: 0, timeLeft: C.SHIFT_START, route: null, routeDist: 0, legDist: 0,
       time: 0, shake: 0, timeScale: 1, suspect: null,
       car: { x: W.startPoint.x, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, steer: 0, speed: 0, vf: 0, braking: false, drifting: false, offroad: false, near: null },
-      cam: { x: 0, y: 0, zoom: 2.6, rot: 0 },
+      cam: { x: 0, y: 0, zoom: 2.6, rot: 0 }, view: 'top',
       skids: [], particles: [], bursts: [],
       stats: { distance: 0, topSpeed: 0 },
       _badgeOff: null, _offroadShown: false, _low: false,
@@ -103,6 +104,30 @@
       camMode = camMode === 'heading' ? 'north' : 'heading';
       try { localStorage.setItem(C.CAM_KEY, camMode); } catch (_) { /* ignore */ }
       updateCamButton();
+    };
+    // View mode: top-down map camera or first-person driver camera.
+    let viewMode = 'top';
+    try {
+      if (localStorage.getItem(C.VIEW_KEY) === 'fpv') viewMode = 'fpv';
+    } catch (_) { /* ignore */ }
+    game.view = viewMode;
+    const updateViewButton = () => {
+      if (el.viewLabel) el.viewLabel.textContent = viewMode === 'fpv' ? 'FPV VIEW' : 'TOP VIEW';
+      if (el.btnView) {
+        el.btnView.classList.toggle('active', viewMode === 'fpv');
+        el.btnView.setAttribute('aria-pressed', viewMode === 'fpv' ? 'true' : 'false');
+      }
+    };
+    const toggleView = () => {
+      viewMode = viewMode === 'fpv' ? 'top' : 'fpv';
+      game.view = viewMode;
+      try { localStorage.setItem(C.VIEW_KEY, viewMode); } catch (_) { /* ignore */ }
+      updateViewButton();
+      if (game.state !== 'menu') {
+        showToast(viewMode === 'fpv'
+          ? '<strong>FIRST-PERSON VIEW</strong><span>Driver camera — press <b>V</b> for top-down</span>'
+          : '<strong>TOP-DOWN VIEW</strong><span>Map camera — press <b>V</b> for first person</span>', '', 1700);
+      }
     };
     const ZOOM_STEP = 1.65, ZOOM_MAX = 2.2;
     let zoomMult = 1;
@@ -882,7 +907,7 @@
       const show = game.state === 'playing' && (game.mode === 'shift' || game.mode === 'police') && game.targetPlace;
       if (!show) { hideBadge(); return; }
       const p = game.targetPlace;
-      const s = gfx.worldToScreen(p.x, p.y, game.cam);
+      const s = gfx.screenPoint(p.x, p.y, game);
       const vw = gfx.w, vh = gfx.h;
       const bw = badgeWidth || 220, bh = 34;
       const safeLeft = 14 + bw / 2;
@@ -1230,9 +1255,14 @@
       if (e.repeat) return;
       if (e.code === 'KeyM') { toggleSound(); return; }
       if (e.code === 'KeyC') { toggleCamera(); return; }
+      if (e.code === 'KeyV') {
+        if (game.state === 'playing' || game.state === 'paused' || game.state === 'gameover') toggleView();
+        return;
+      }
       if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'Equal' || e.code === 'NumpadAdd' || e.code === 'Digit0' || e.code === 'Numpad0') {
         if (game.state === 'playing') {
           e.preventDefault();
+          if (viewMode === 'fpv') return;
           if (e.code === 'Digit0' || e.code === 'Numpad0') resetZoom();
           else changeZoom(e.code === 'Minus' || e.code === 'NumpadSubtract' ? -1 : 1);
         }
@@ -1302,6 +1332,7 @@
     bindClick(el.btnFree, () => startRun('free'));
     bindClick(el.btnSound, () => { toggleSound(); el.btnSound.blur(); });
     bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
+    if (el.btnView) bindClick(el.btnView, () => { toggleView(); el.btnView.blur(); });
     bindClick(el.btnPause, () => { togglePause(); el.btnPause.blur(); });
     bindClick(el.btnResume, () => resumeGame());
     bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : game.mode === 'police' ? 'police' : 'shift'));
@@ -1311,9 +1342,10 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, zoom: () => zoomMult };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, zoom: () => zoomMult, view: () => viewMode };
     updateSoundButton();
     updateCamButton();
+    updateViewButton();
     showMenu();
     measureUi();
     requestAnimationFrame(frame);

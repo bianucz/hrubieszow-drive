@@ -29,6 +29,12 @@
       roofs: ['#3c554f', '#47625b', '#7a4a38', '#5a4b45'] },
   ];
   const EXTRUDE = 0.42;
+  // First-person view: driver eye height, near clip and draw distance in metres.
+  const FPV_EYE = 1.42;
+  const FPV_NEAR = 1.1;
+  const FPV_RANGE = 260;
+  const SUN_X = -0.76;
+  const SUN_Y = -0.65;
   const rgbCache = new Map();
   function hexRgb(hex) {
     let c = rgbCache.get(hex);
@@ -52,6 +58,12 @@
   }
   const ROAD_CASING = '#081114';
   const ROAD_FILLS = ['#4c5653', '#434e4e', '#3b4648', '#313c3e', '#2b3638'];
+
+  function toWorldFlat(flat) {
+    const out = new Float32Array(flat.length);
+    for (let i = 0; i < flat.length; i++) out[i] = flat[i] / W.S;
+    return out;
+  }
 
   function buildPath(flat, close = false) {
     const p = new Path2D();
@@ -101,22 +113,22 @@
 
     compile() {
       // Roads.
-      this.roads = W.roads.map((r) => ({ ...r, path: buildPath(r.flat) }));
+      this.roads = W.roads.map((r) => ({ ...r, path: buildPath(r.flat), wflat: toWorldFlat(r.flat) }));
       // Land polygons by kind.
       this.areas = [];
       for (const kind of AREA_ORDER) {
         const list = W.areasRaw[kind] || [];
         for (const flat of list) {
-          this.areas.push({ kind, path: buildPath(flat, true), ...bbox(flat) });
+          this.areas.push({ kind, path: buildPath(flat, true), wflat: toWorldFlat(flat), ...bbox(flat) });
         }
       }
       // Waterways.
       this.waterways = W.watersRaw.map(([kind, flat]) => ({
-        kind, path: buildPath(flat), ...bbox(flat),
+        kind, path: buildPath(flat), wflat: toWorldFlat(flat), ...bbox(flat),
       }));
       // Railways.
       this.rails = W.railsRaw.map(([kind, flat]) => ({
-        kind, active: kind === 'rail', path: buildPath(flat), ...bbox(flat),
+        kind, active: kind === 'rail', path: buildPath(flat), wflat: toWorldFlat(flat), ...bbox(flat),
       }));
       // Buildings with pseudo-3D metadata (heights, footprint geometry, palettes).
       this.buildings = W.buildings.map((b, idx) => {
@@ -171,6 +183,42 @@
           : kind === 2 ? h1 > 0.5
           : kind === 3 ? (area < 260 && h1 > 0.66)
           : false;
+        // Gable-roof geometry for the first-person renderer.
+        let roofGeo = null;
+        if (pitched) {
+          const px = -ridgeY, py = ridgeX;
+          let aMin = Infinity, aMax = -Infinity, pMin = Infinity, pMax = -Infinity;
+          for (let i = 0; i < vcount; i += 2) {
+            const dx = pts[i] - cx, dy = pts[i + 1] - cy;
+            const along = dx * ridgeX + dy * ridgeY;
+            const perp = dx * px + dy * py;
+            if (along < aMin) aMin = along;
+            if (along > aMax) aMax = along;
+            if (perp < pMin) pMin = perp;
+            if (perp > pMax) pMax = perp;
+          }
+          const width = pMax - pMin;
+          const roofH = kind === 5 ? clamp(width * 0.46, 2.0, 5.2) : clamp(width * 0.34, 0.9, 3.3);
+          const sideP = [], sideN = [];
+          for (let i = 0; i < vcount; i += 2) {
+            const x = pts[i], y = pts[i + 1];
+            const dx = x - cx, dy = y - cy;
+            const along = dx * ridgeX + dy * ridgeY;
+            const perp = dx * px + dy * py;
+            if (perp >= -0.02) sideP.push([along, x, y]);
+            if (perp <= 0.02) sideN.push([along, x, y]);
+          }
+          sideP.sort((u, v) => u[0] - v[0]);
+          sideN.sort((u, v) => u[0] - v[0]);
+          roofGeo = {
+            ax: cx + ridgeX * aMin, ay: cy + ridgeY * aMin,
+            bx: cx + ridgeX * aMax, by: cy + ridgeY * aMax,
+            roofH,
+            sideP: sideP.map((p) => [p[1], p[2]]),
+            sideN: sideN.map((p) => [p[1], p[2]]),
+            px, py,
+          };
+        }
         return {
           id: idx,
           path: buildPath(b.flat, true),
@@ -181,7 +229,7 @@
           cx, cy, area, radius, height: b.height || 6, kind, pitched,
           wallC, wallRgb: hexRgb(wallC),
           roofC, roofRgb: hexRgb(roofC),
-          ridgeX, ridgeY,
+          ridgeX, ridgeY, roofGeo,
           wallShade: 0.9 + h1 * 0.18,
           litProb: 0.24 + h1 * 0.2,
           h1, h2,
@@ -234,7 +282,24 @@
       return { x: dx * c - dy * s + this.w / 2, y: dx * s + dy * c + this.h / 2 };
     }
 
+    screenPoint(x, y, game) {
+      if (game.view !== 'fpv' || game.state === 'menu') return this.worldToScreen(x, y, game.cam);
+      const { w, h } = this;
+      const car = game.car;
+      const focal = Math.max(w * 0.56, h * 0.62);
+      const horizon = h * 0.44;
+      const cosH = Math.cos(car.h), sinH = Math.sin(car.h);
+      const dx = x - car.x, dy = y - car.y;
+      const r = -dx * sinH + dy * cosH;
+      const fwd = dx * cosH + dy * sinH;
+      if (fwd <= FPV_NEAR) {
+        return { x: w / 2 + (r >= 0 ? w * 0.62 : -w * 0.62), y: horizon, behind: true };
+      }
+      return { x: w / 2 + (r / fwd) * focal, y: horizon + ((FPV_EYE - 1.25) / fwd) * focal, behind: false };
+    }
+
     render(game) {
+      if (game.view === 'fpv' && game.state !== 'menu') { this.renderFPV(game); return; }
       const ctx = this.ctx;
       const { w, h, dpr } = this;
       const cam = game.cam, zoom = cam.zoom, time = game.time;
@@ -290,6 +355,751 @@
         this.drawCar(ctx, game.car, game.mode === 'police' ? 'police' : 'courier', time);
         ctx.restore();
       }
+    }
+
+    renderFPV(game) {
+      const ctx = this.ctx;
+      const { w, h, dpr } = this;
+      const car = game.car, time = game.time;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+
+      const sh = game.shake || 0;
+      const shakeX = sh ? (Math.random() - 0.5) * sh * 1.6 : 0;
+      const shakeY = sh ? (Math.random() - 0.5) * sh * 1.6 : 0;
+      const camX = car.x, camY = car.y;
+      const cosH = Math.cos(car.h), sinH = Math.sin(car.h);
+      const focal = Math.max(w * 0.56, h * 0.62);
+      const cx = w / 2 + shakeX;
+      const horizon = h * 0.44 + shakeY;
+      const EYE = FPV_EYE;
+      const NEAR = Math.min(1.9, Math.max(1.0, (focal * EYE / (h - horizon)) * 0.85));
+      const tanHalf = (w / 2 + 80) / focal;
+      const sxs = (r, fwd) => cx + (r / fwd) * focal;
+      const sys = (z, fwd) => horizon + ((EYE - z) / fwd) * focal;
+      const HAZE_R = 58, HAZE_G = 74, HAZE_B = 78;
+      const fogCss = (r, g, b, k) => `rgb(${Math.round(r + (HAZE_R - r) * k)},${Math.round(g + (HAZE_G - g) * k)},${Math.round(b + (HAZE_B - b) * k)})`;
+
+      // ── Sky ──────────────────────────────────────────────────────────────
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon + 30);
+      sky.addColorStop(0, '#04101a');
+      sky.addColorStop(0.4, '#0b2130');
+      sky.addColorStop(0.74, '#263b43');
+      sky.addColorStop(1, '#8a5c3b');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, horizon + 30);
+      ctx.fillStyle = 'rgba(220, 238, 240, 0.55)';
+      for (let i = 0; i < 42; i++) {
+        const sxp = hash01(i * 3.17 + 0.7) * w;
+        const syp = hash01(i * 7.31 + 1.9) * horizon * 0.62;
+        const sz = hash01(i * 5.51) > 0.72 ? 1.4 : 0.9;
+        ctx.globalAlpha = 0.25 + 0.5 * hash01(i * 11.3);
+        ctx.fillRect(sxp, syp, sz, sz);
+      }
+      ctx.globalAlpha = 1;
+      // Distant skyline silhouette along the horizon.
+      ctx.fillStyle = '#0c1f26';
+      ctx.beginPath();
+      ctx.moveTo(0, horizon + 2);
+      const step = Math.max(10, w / 70);
+      for (let x = 0; x <= w + step; x += step) {
+        const n = hash01(Math.floor(x / step) * 4.7 + 2.1);
+        const hgt = 4 + n * n * 26 + Math.sin(x * 0.013) * 6;
+        ctx.lineTo(x, horizon - hgt);
+      }
+      ctx.lineTo(w + step, horizon + 2);
+      ctx.closePath();
+      ctx.fill();
+      const haze = ctx.createLinearGradient(0, horizon - 70, 0, horizon + 20);
+      haze.addColorStop(0, 'rgba(230, 150, 86, 0)');
+      haze.addColorStop(0.76, 'rgba(230, 150, 86, 0.2)');
+      haze.addColorStop(1, 'rgba(230, 170, 110, 0)');
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, horizon - 70, w, 90);
+
+      // ── Ground ───────────────────────────────────────────────────────────
+      const groundGrad = ctx.createLinearGradient(0, horizon, 0, h);
+      groundGrad.addColorStop(0, '#182a2b');
+      groundGrad.addColorStop(0.35, '#142527');
+      groundGrad.addColorStop(1, '#0f1e21');
+      ctx.fillStyle = groundGrad;
+      ctx.fillRect(0, horizon, w, h - horizon);
+
+      // Clip a flat world polygon to the near plane; returns [r, fwd] pairs.
+      const clipGroundPoly = (wpts, count, ox = 0, oy = 0) => {
+        const out = [];
+        const n = count || wpts.length;
+        let fr = 0, ff = 0, fin = false;
+        let pr = 0, pf = 0, pin = false;
+        for (let i = 0; i < n; i += 2) {
+          const dx = wpts[i] + ox - camX, dy = wpts[i + 1] + oy - camY;
+          const r = -dx * sinH + dy * cosH;
+          const fwd = dx * cosH + dy * sinH;
+          const inside = fwd >= NEAR;
+          if (i === 0) {
+            fr = pr = r; ff = pf = fwd; fin = pin = inside;
+            if (inside) out.push([r, fwd]);
+            continue;
+          }
+          if (inside !== pin) {
+            const t = (NEAR - pf) / (fwd - pf);
+            out.push([pr + (r - pr) * t, NEAR]);
+          }
+          if (inside) out.push([r, fwd]);
+          pr = r; pf = fwd; pin = inside;
+        }
+        if (n >= 4 && fin !== pin) {
+          const t = (NEAR - pf) / (ff - pf);
+          out.push([pr + (fr - pr) * t, NEAR]);
+        }
+        return out;
+      };
+
+      // Clip a 3D world polygon ([x, y, z] points) to the near plane.
+      const clipPoly3 = (pts3) => {
+        const out = [];
+        const n = pts3.length;
+        let fr = 0, ff = 0, fz = 0, fin = false;
+        let pr = 0, pf = 0, pz = 0, pin = false;
+        for (let k = 0; k < n; k++) {
+          const p = pts3[k];
+          const dx = p[0] - camX, dy = p[1] - camY;
+          const r = -dx * sinH + dy * cosH;
+          const fwd = dx * cosH + dy * sinH;
+          const z = p[2];
+          const inside = fwd >= NEAR;
+          if (k === 0) {
+            fr = pr = r; ff = pf = fwd; fz = pz = z; fin = pin = inside;
+            if (inside) out.push([r, fwd, z]);
+            continue;
+          }
+          if (inside !== pin) {
+            const t = (NEAR - pf) / (fwd - pf);
+            out.push([pr + (r - pr) * t, NEAR, pz + (z - pz) * t]);
+          }
+          if (inside) out.push([r, fwd, z]);
+          pr = r; pf = fwd; pz = z; pin = inside;
+        }
+        if (n >= 3 && fin !== pin) {
+          const t = (NEAR - pf) / (ff - pf);
+          out.push([pr + (fr - pr) * t, NEAR, pz + (fz - pz) * t]);
+        }
+        return out;
+      };
+
+      const fillScreenPoly = (poly) => {
+        ctx.beginPath();
+        const p0 = poly[0];
+        ctx.moveTo(sxs(p0[0], p0[1]), sys(p0[2] || 0, p0[1]));
+        for (let i = 1; i < poly.length; i++) {
+          const p = poly[i];
+          ctx.lineTo(sxs(p[0], p[1]), sys(p[2] || 0, p[1]));
+        }
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      // ── Land-use areas ───────────────────────────────────────────────────
+      for (const a of this.areas) {
+        if (a.maxX < camX - 360 || a.minX > camX + 360 || a.maxY < camY - 360 || a.minY > camY + 360) continue;
+        const poly = clipGroundPoly(a.wflat, a.wflat.length);
+        if (poly.length < 3) continue;
+        ctx.fillStyle = AREA_FILL[a.kind] || '#14292b';
+        fillScreenPoly(poly);
+      }
+
+      // Stroke a projected ground polyline segment by segment so width
+      // follows perspective. Shared by rails, water, roads and the route.
+      const strokeGroundPath = (wflat, widthM, minPx, maxPx) => {
+        const n = wflat.length;
+        let pr = 0, pd = 0, pwx = 0, pwy = 0;
+        for (let i = 0; i < n; i += 2) {
+          const wx = wflat[i], wy = wflat[i + 1];
+          const dx = wx - camX, dy = wy - camY;
+          const r = -dx * sinH + dy * cosH;
+          const fwd = dx * cosH + dy * sinH;
+          if (i > 0) {
+            // Split long straight runs so stroke width tapers with distance.
+            const segLen = Math.hypot(wx - pwx, wy - pwy);
+            const steps = Math.max(1, Math.min(48, Math.ceil(segLen / 2.5)));
+            for (let s = 0; s < steps; s++) {
+              const a = s / steps, b = (s + 1) / steps;
+              const ra = pr + (r - pr) * a, fa = pd + (fwd - pd) * a;
+              const rb = pr + (r - pr) * b, fb = pd + (fwd - pd) * b;
+              let t0 = 0, t1 = 1, skip = false;
+              if (fa < NEAR && fb < NEAR) skip = true;
+              else if (fa < NEAR) t0 = (NEAR - fa) / (fb - fa);
+              else if (fb < NEAR) t1 = (NEAR - fa) / (fb - fa);
+              if (skip) continue;
+              const r0 = ra + (rb - ra) * t0, f0 = fa + (fb - fa) * t0;
+              const r1 = ra + (rb - ra) * t1, f1 = fa + (fb - fa) * t1;
+              if (f0 > 420 || f1 > 420) continue;
+              const x0 = sxs(r0, f0), y0 = sys(0, f0);
+              const x1 = sxs(r1, f1), y1 = sys(0, f1);
+              if ((x0 < -90 && x1 < -90) || (x0 > w + 90 && x1 > w + 90) || (y0 < horizon - 2 && y1 < horizon - 2)) continue;
+              const lw = widthM * focal / Math.max(1, (f0 + f1) * 0.5);
+              ctx.lineWidth = Math.max(minPx, Math.min(maxPx, lw));
+              ctx.beginPath();
+              ctx.moveTo(x0, y0);
+              ctx.lineTo(x1, y1);
+              ctx.stroke();
+            }
+          }
+          pr = r; pd = fwd; pwx = wx; pwy = wy;
+        }
+      };
+
+      const nearBox = (o, range) => !(o.maxX < camX - range || o.minX > camX + range || o.maxY < camY - range || o.minY > camY + range);
+      const roadVis = [];
+      for (const r of this.roads) if (nearBox(r, 320)) roadVis.push(r);
+
+      // ── Rails ────────────────────────────────────────────────────────────
+      ctx.save();
+      for (const r of this.rails) {
+        if (!nearBox(r, 320)) continue;
+        ctx.globalAlpha = r.active ? 1 : 0.5;
+        ctx.strokeStyle = '#0a1315';
+        strokeGroundPath(r.wflat, 2.5, 1, 600);
+        ctx.strokeStyle = '#4c595c';
+        strokeGroundPath(r.wflat, 0.85, 0.8, 300);
+      }
+      ctx.restore();
+
+      // ── Waterways ────────────────────────────────────────────────────────
+      ctx.save();
+      for (const ww of this.waterways) {
+        if (!nearBox(ww, 380)) continue;
+        const big = ww.kind === 'river' || ww.kind === 'canal';
+        if (big) {
+          ctx.strokeStyle = '#0c2029';
+          strokeGroundPath(ww.wflat, 5.2, 1.5, 2000);
+          ctx.strokeStyle = '#23607b';
+          strokeGroundPath(ww.wflat, 3.2, 1.2, 1500);
+        } else {
+          ctx.globalAlpha = 0.75;
+          ctx.strokeStyle = '#1c4a5d';
+          strokeGroundPath(ww.wflat, 1.2, 1, 400);
+          ctx.globalAlpha = 1;
+        }
+      }
+      ctx.restore();
+
+      // ── Roads ────────────────────────────────────────────────────────────
+      ctx.save();
+      ctx.strokeStyle = ROAD_CASING;
+      for (const r of roadVis) strokeGroundPath(r.wflat, C.ROAD_WIDTHS[r.cls] + 2.1, 1.2, 3200);
+      for (let cls = 4; cls >= 0; cls--) {
+        ctx.strokeStyle = ROAD_FILLS[cls];
+        for (const r of roadVis) {
+          if (r.cls === cls) strokeGroundPath(r.wflat, C.ROAD_WIDTHS[cls], 1, 2800);
+        }
+      }
+      const marks = [
+        { cls: 2, color: 'rgba(235,234,216,0.24)', width: 0.3 },
+        { cls: 1, color: 'rgba(236,234,220,0.40)', width: 0.4 },
+        { cls: 0, color: 'rgba(240,238,224,0.48)', width: 0.46 },
+      ];
+      for (const m of marks) {
+        ctx.strokeStyle = m.color;
+        for (const r of roadVis) {
+          if (r.cls === m.cls) strokeGroundPath(r.wflat, m.width, 0.7, 60);
+        }
+      }
+      ctx.restore();
+
+      // ── Route ribbon ─────────────────────────────────────────────────────
+      if (game.route && game.route.length > 1) {
+        const rt = game.route;
+        const routeFlat = new Float32Array(rt.length * 2);
+        for (let i = 0; i < rt.length; i++) {
+          routeFlat[i * 2] = rt[i][0];
+          routeFlat[i * 2 + 1] = rt[i][1];
+        }
+        const carry = game.phase === 'carry';
+        const color = game.mode === 'police' ? '#ff5a4a' : carry ? '#5de4d3' : '#ffc857';
+        ctx.save();
+        ctx.lineCap = 'butt';
+        ctx.strokeStyle = hexA(color, 0.14);
+        strokeGroundPath(routeFlat, 1.8, 1.5, 200);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = color;
+        strokeGroundPath(routeFlat, 0.32, 1, 48);
+        ctx.restore();
+        ctx.lineCap = 'round';
+      }
+
+      // Ground haze near the horizon; buildings fade by distance in their own colour.
+      const fogTop = Math.max(30, h * 0.05);
+      const fogH = Math.max(90, h * 0.18);
+      const fog = ctx.createLinearGradient(0, horizon - fogTop, 0, horizon + fogH);
+      fog.addColorStop(0, 'rgba(58, 74, 78, 0)');
+      fog.addColorStop(0.32, 'rgba(58, 74, 78, 0.55)');
+      fog.addColorStop(0.62, 'rgba(40, 58, 62, 0.26)');
+      fog.addColorStop(1, 'rgba(20, 36, 38, 0)');
+      ctx.fillStyle = fog;
+      ctx.fillRect(0, horizon - fogTop, w, fogTop + fogH);
+
+      // ── Cull + sort buildings (painter's order, far to near) ─────────────
+      const visB = this._visFPV || (this._visFPV = []);
+      visB.length = 0;
+      for (const b of this.buildings) {
+        const dx = b.cx - camX, dy = b.cy - camY;
+        const fwd = dx * cosH + dy * sinH;
+        if (fwd + b.radius < NEAR || fwd - b.radius > FPV_RANGE) continue;
+        const lat = Math.abs(-dx * sinH + dy * cosH);
+        if (lat - b.radius > (Math.max(fwd, 0) + b.radius) * tanHalf) continue;
+        visB.push(b);
+      }
+      const distOf = (b) => {
+        const dx = b.cx - camX, dy = b.cy - camY;
+        return dx * dx + dy * dy;
+      };
+      visB.sort((a, b) => distOf(b) - distOf(a));
+
+      // ── Ground shadows ───────────────────────────────────────────────────
+      ctx.fillStyle = 'rgba(3, 8, 10, 0.30)';
+      for (const b of visB) {
+        const dx = b.cx - camX, dy = b.cy - camY;
+        const fwd = dx * cosH + dy * sinH;
+        if (fwd - b.radius > 130) continue;
+        const hgt = b.height;
+        const poly = clipGroundPoly(b.pts, b.vcount, -SUN_X * hgt * 0.55, -SUN_Y * hgt * 0.55);
+        if (poly.length >= 3) fillScreenPoly(poly);
+      }
+
+      // ── Buildings ────────────────────────────────────────────────────────
+      for (const b of visB) {
+        const bdx = b.cx - camX, bdy = b.cy - camY;
+        const bFwd = bdx * cosH + bdy * sinH;
+        const dist = Math.hypot(bdx, bdy);
+        const hgt = b.height;
+        const pts = b.pts, n = b.vcount;
+        const wc = b.wallRgb;
+        const close = bFwd < 85;
+        const canWin = close && b.kind !== 2 && hgt >= 4.0 && b.area >= 26 && dist < 72;
+        const roof3D = b.pitched && b.roofGeo && dist < 145;
+
+        // Walls.
+        for (let i = 0; i < n; i += 2) {
+          const j = (i + 2) % n;
+          const x1 = pts[i], y1 = pts[i + 1], x2 = pts[j], y2 = pts[j + 1];
+          const edx = x2 - x1, edy = y2 - y1;
+          const len = Math.hypot(edx, edy);
+          if (len < 0.12) continue;
+          const nx = (edy / len) * b.orient, ny = (-edx / len) * b.orient;
+          const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+          if (nx * (camX - mx) + ny * (camY - my) <= 0.001) continue;
+          const d1x = x1 - camX, d1y = y1 - camY;
+          const r1 = -d1x * sinH + d1y * cosH, f1 = d1x * cosH + d1y * sinH;
+          const d2x = x2 - camX, d2y = y2 - camY;
+          const r2 = -d2x * sinH + d2y * cosH, f2 = d2x * cosH + d2y * sinH;
+          if (f1 < NEAR && f2 < NEAR) continue;
+          if (Math.min(f1, f2) > 270) continue;
+          let t0 = 0, t1 = 1;
+          if (f1 < NEAR) t0 = (NEAR - f1) / (f2 - f1);
+          else if (f2 < NEAR) t1 = (NEAR - f1) / (f2 - f1);
+          const cr0 = r1 + (r2 - r1) * t0, cf0 = f1 + (f2 - f1) * t0;
+          const cr1 = r1 + (r2 - r1) * t1, cf1 = f1 + (f2 - f1) * t1;
+          if (cf0 <= 0 || cf1 <= 0) continue;
+          const sx0 = sxs(cr0, cf0), sx1 = sxs(cr1, cf1);
+          if ((sx0 < -180 && sx1 < -180) || (sx0 > w + 180 && sx1 > w + 180)) continue;
+          const by0 = sys(0, cf0), by1 = sys(0, cf1);
+          const ty0 = sys(hgt, cf0), ty1 = sys(hgt, cf1);
+          if (Math.max(by0, by1) < horizon - 220) continue;
+          const shade = clamp((0.7 + (nx * SUN_X + ny * SUN_Y) * 0.34) * b.wallShade, 0.42, 1.18);
+          const fogK = clamp((bFwd - 50) / 190, 0, 0.72);
+          ctx.fillStyle = fogCss(wc[0] * shade, wc[1] * shade, wc[2] * shade, fogK);
+          ctx.beginPath();
+          ctx.moveTo(sx0, by0);
+          ctx.lineTo(sx1, by1);
+          ctx.lineTo(sx1, ty1);
+          ctx.lineTo(sx0, ty0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(4, 10, 12, 0.42)';
+          ctx.lineWidth = Math.max(0.8, Math.min(2.2, focal / Math.max(2, bFwd) * 0.045));
+          ctx.stroke();
+
+          if (!canWin || len < 2.6) continue;
+          const margin = Math.min(1.15, len * 0.16);
+          const usable = len - margin * 2;
+          if (usable < 1.1) continue;
+          const wallPxH = Math.max(by0 - ty0, by1 - ty1);
+          if (wallPxH < 10) continue;
+          const spacing = b.kind === 0 ? 2.25 : b.kind === 1 ? 2.45 : b.kind === 3 ? 2.9 : 2.75;
+          const cols = Math.min(9, Math.max(1, Math.floor(usable / spacing)));
+          const slot = usable / cols;
+          const wwHalf = Math.min(slot * 0.25, b.kind === 3 ? 0.8 : 0.52) / len;
+          const floors = clamp(Math.round((hgt - 0.5) / 2.85), 1, 6);
+          const frameW = Math.max(0.6, Math.min(1.5, focal / Math.max(2, bFwd) * 0.035));
+          for (let fl = 0; fl < floors; fl++) {
+            const v0 = (fl + 0.32) / floors, v1 = (fl + 0.68) / floors;
+            const z0 = v0 * hgt, z1 = v1 * hgt;
+            for (let c = 0; c < cols; c++) {
+              const u = (margin + (c + 0.5) * slot) / len;
+              if (u + wwHalf <= t0 || u - wwHalf >= t1) continue;
+              const hv = hash01(b.id * 3.17 + i * 1.93 + c * 7.31 + fl * 5.57);
+              if (hv < 0.12) continue;
+              const ua = Math.max(t0, u - wwHalf), ub = Math.min(t1, u + wwHalf);
+              if (ub <= ua) continue;
+              const ra = r1 + (r2 - r1) * ua, fa = f1 + (f2 - f1) * ua;
+              const rb = r1 + (r2 - r1) * ub, fb = f1 + (f2 - f1) * ub;
+              if (fa < NEAR || fb < NEAR) continue;
+              const lit = hv < b.litProb;
+              const wxa = sxs(ra, fa), wxb = sxs(rb, fb);
+              const wya0 = sys(z0, fa), wya1 = sys(z1, fa);
+              const wyb0 = sys(z0, fb), wyb1 = sys(z1, fb);
+              ctx.fillStyle = lit
+                ? (hv < b.litProb * 0.35 ? '#ffd489' : '#f0bf6c')
+                : (shade > 0.85 ? '#152b35' : '#0e2028');
+              ctx.beginPath();
+              ctx.moveTo(wxa, wya0);
+              ctx.lineTo(wxb, wyb0);
+              ctx.lineTo(wxb, wyb1);
+              ctx.lineTo(wxa, wya1);
+              ctx.closePath();
+              ctx.fill();
+              ctx.strokeStyle = 'rgba(5, 11, 13, 0.5)';
+              ctx.lineWidth = frameW;
+              ctx.stroke();
+            }
+          }
+          // Door on the ground floor of houses and shops.
+          if (b.kind === 0 || b.kind === 3) {
+            const uC = 0.32 + hash01(b.id * 2.71 + i * 0.83) * 0.36;
+            const du = 0.52 / len;
+            if (!(uC + du <= t0 || uC - du >= t1) && hgt > 2.7) {
+              const ua = Math.max(t0, uC - du), ub = Math.min(t1, uC + du);
+              if (ub > ua) {
+                const dh = Math.min(2.1, hgt * 0.55);
+                const ra = r1 + (r2 - r1) * ua, fa = f1 + (f2 - f1) * ua;
+                const rb = r1 + (r2 - r1) * ub, fb = f1 + (f2 - f1) * ub;
+                if (fa >= NEAR && fb >= NEAR) {
+                  const wxa = sxs(ra, fa), wxb = sxs(rb, fb);
+                  ctx.fillStyle = '#3a2a20';
+                  ctx.beginPath();
+                  ctx.moveTo(wxa, sys(0, fa));
+                  ctx.lineTo(wxb, sys(0, fb));
+                  ctx.lineTo(wxb, sys(dh, fb));
+                  ctx.lineTo(wxa, sys(dh, fa));
+                  ctx.closePath();
+                  ctx.fill();
+                  ctx.strokeStyle = 'rgba(5, 11, 13, 0.55)';
+                  ctx.lineWidth = frameW;
+                  ctx.stroke();
+                }
+              }
+            }
+          }
+        }
+
+        // Roof.
+        if (roof3D) {
+          const rg = b.roofGeo;
+          const zE = hgt, zR = hgt + rg.roofH;
+          const A = [rg.ax, rg.ay, zR], B = [rg.bx, rg.by, zR];
+          const sunP = rg.px * SUN_X + rg.py * SUN_Y;
+          // Gable end walls.
+          if (rg.sideP.length && rg.sideN.length) {
+            const gShade = clamp(0.68 * b.wallShade, 0.4, 1.1);
+            const gFog = clamp((bFwd - 50) / 190, 0, 0.72);
+            ctx.fillStyle = fogCss(wc[0] * gShade, wc[1] * gShade, wc[2] * gShade, gFog);
+            const p0 = rg.sideP[0], n0 = rg.sideN[0];
+            let tri = clipPoly3([A, [p0[0], p0[1], zE], [n0[0], n0[1], zE]]);
+            if (tri.length >= 3) fillScreenPoly(tri);
+            const pL = rg.sideP[rg.sideP.length - 1], nL = rg.sideN[rg.sideN.length - 1];
+            tri = clipPoly3([B, [pL[0], pL[1], zE], [nL[0], nL[1], zE]]);
+            if (tri.length >= 3) fillScreenPoly(tri);
+          }
+          const rc = b.roofRgb;
+          const rFog = clamp((bFwd - 50) / 190, 0, 0.72);
+          const drawSlope = (chain, shade) => {
+            if (chain.length < 2) return;
+            const pts3 = [A];
+            for (const q of chain) pts3.push([q[0], q[1], zE]);
+            pts3.push(B);
+            const poly = clipPoly3(pts3);
+            if (poly.length < 3) return;
+            ctx.fillStyle = fogCss(rc[0] * shade, rc[1] * shade, rc[2] * shade, rFog);
+            fillScreenPoly(poly);
+            ctx.strokeStyle = 'rgba(5, 11, 13, 0.45)';
+            ctx.lineWidth = Math.max(0.7, Math.min(2.2, focal / Math.max(4, bFwd) * 0.05));
+            ctx.stroke();
+          };
+          drawSlope(rg.sideP, clamp(0.88 + sunP * 0.32, 0.55, 1.28));
+          drawSlope(rg.sideN, clamp(0.88 - sunP * 0.32, 0.55, 1.28));
+          // Ridge highlight.
+          const ra = [rg.ax, rg.ay, zR], rb = [rg.bx, rg.by, zR];
+          const rr = clipPoly3([ra, rb]);
+          if (rr.length === 2) {
+            ctx.strokeStyle = 'rgba(255, 240, 220, 0.22)';
+            ctx.lineWidth = Math.max(1, Math.min(3, focal / Math.max(4, bFwd) * 0.08));
+            ctx.beginPath();
+            ctx.moveTo(sxs(rr[0][0], rr[0][1]), sys(rr[0][2], rr[0][1]));
+            ctx.lineTo(sxs(rr[1][0], rr[1][1]), sys(rr[1][2], rr[1][1]));
+            ctx.stroke();
+          }
+        } else {
+          const poly = clipGroundPoly(pts, n);
+          if (poly.length >= 3) {
+            const rFog2 = clamp((bFwd - 50) / 190, 0, 0.72);
+            ctx.fillStyle = fogCss(b.roofRgb[0], b.roofRgb[1], b.roofRgb[2], rFog2);
+            ctx.beginPath();
+            const p0 = poly[0];
+            ctx.moveTo(sxs(p0[0], p0[1]), sys(hgt, p0[1]));
+            for (let k = 1; k < poly.length; k++) {
+              const p = poly[k];
+              ctx.lineTo(sxs(p[0], p[1]), sys(hgt, p[1]));
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(5, 11, 13, 0.45)';
+            ctx.lineWidth = Math.max(0.7, Math.min(2.2, focal / Math.max(4, bFwd) * 0.05));
+            ctx.stroke();
+          }
+        }
+      }
+
+      // ── Particles ────────────────────────────────────────────────────────
+      if (game.particles && game.particles.length) {
+        ctx.save();
+        for (const p of game.particles) {
+          const dxp = p.x - camX, dyp = p.y - camY;
+          const r = -dxp * sinH + dyp * cosH, fwd = dxp * cosH + dyp * sinH;
+          if (fwd < NEAR || fwd > 160) continue;
+          const sx = sxs(r, fwd), sy = sys(0.4, fwd);
+          const rad = Math.max(1.2, p.size * focal / fwd);
+          if (sx < -rad || sx > w + rad) continue;
+          ctx.globalAlpha = clamp(p.life / p.maxLife, 0, 1) * p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(sx, sy, rad, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // ── Suspect car (police mode) ────────────────────────────────────────
+      if (game.suspect) {
+        const s = game.suspect;
+        const dxs = s.x - camX, dys = s.y - camY;
+        const sf = dxs * cosH + dys * sinH;
+        if (sf > NEAR && sf < 200) {
+          const sr = -dxs * sinH + dys * cosH;
+          const scx = sxs(sr, sf), scy = sys(0, sf);
+          const pxPerM = focal / sf;
+          // Ground ring + shadow.
+          const pulse = 0.5 + 0.5 * Math.sin(time * 6);
+          ctx.fillStyle = `rgba(255, 90, 74, ${0.18 + 0.12 * pulse})`;
+          ctx.beginPath();
+          ctx.ellipse(scx, scy, 5.2 * pxPerM, 1.9 * pxPerM, 0, 0, TAU);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(2, 6, 8, 0.5)';
+          ctx.beginPath();
+          ctx.ellipse(scx + 0.4 * pxPerM, scy + 0.2 * pxPerM, 2.6 * pxPerM, 1.0 * pxPerM, 0, 0, TAU);
+          ctx.fill();
+          // Projected car box.
+          const ch = Math.cos(s.h), shh = Math.sin(s.h);
+          const corners = [];
+          for (const [ff, rr2] of [[2.1, -0.92], [2.1, 0.92], [-2.1, 0.92], [-2.1, -0.92]]) {
+            corners.push(s.x + ff * ch - rr2 * shh, s.y + ff * shh + rr2 * ch);
+          }
+          let ar = 0;
+          for (let i = 0; i < 8; i += 2) {
+            const j = (i + 2) % 8;
+            ar += corners[i] * corners[j + 1] - corners[j] * corners[i + 1];
+          }
+          const orient = ar >= 0 ? 1 : -1;
+          const body = [220, 58, 44];
+          for (let i = 0; i < 8; i += 2) {
+            const j = (i + 2) % 8;
+            const x1 = corners[i], y1 = corners[i + 1], x2 = corners[j], y2 = corners[j + 1];
+            const edx = x2 - x1, edy = y2 - y1;
+            const len = Math.hypot(edx, edy);
+            if (len < 0.05) continue;
+            const nx = (edy / len) * orient, ny = (-edx / len) * orient;
+            if (nx * (camX - (x1 + x2) / 2) + ny * (camY - (y1 + y2) / 2) <= 0) continue;
+            const c1x = x1 - camX, c1y = y1 - camY;
+            const r1 = -c1x * sinH + c1y * cosH, f1 = c1x * cosH + c1y * sinH;
+            const c2x = x2 - camX, c2y = y2 - camY;
+            const r2 = -c2x * sinH + c2y * cosH, f2 = c2x * cosH + c2y * sinH;
+            if (f1 < NEAR && f2 < NEAR) continue;
+            let t0 = 0, t1 = 1;
+            if (f1 < NEAR) t0 = (NEAR - f1) / (f2 - f1);
+            else if (f2 < NEAR) t1 = (NEAR - f1) / (f2 - f1);
+            const cr0 = r1 + (r2 - r1) * t0, cf0 = f1 + (f2 - f1) * t0;
+            const cr1 = r1 + (r2 - r1) * t1, cf1 = f1 + (f2 - f1) * t1;
+            if (cf0 <= 0 || cf1 <= 0) continue;
+            const px0 = sxs(cr0, cf0), px1 = sxs(cr1, cf1);
+            const bb0 = sys(0, cf0), bb1 = sys(0, cf1);
+            const tt0 = sys(1.15, cf0), tt1 = sys(1.15, cf1);
+            const shade = clamp(0.72 + (nx * SUN_X + ny * SUN_Y) * 0.32, 0.45, 1.15);
+            ctx.fillStyle = `rgb(${Math.round(body[0] * shade)},${Math.round(body[1] * shade)},${Math.round(body[2] * shade)})`;
+            ctx.beginPath();
+            ctx.moveTo(px0, bb0);
+            ctx.lineTo(px1, bb1);
+            ctx.lineTo(px1, tt1);
+            ctx.lineTo(px0, tt0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          const roofPoly = clipGroundPoly(corners, 8);
+          if (roofPoly.length >= 3) {
+            ctx.fillStyle = '#5a1b15';
+            ctx.beginPath();
+            const p0 = roofPoly[0];
+            ctx.moveTo(sxs(p0[0], p0[1]), sys(1.15, p0[1]));
+            for (let k = 1; k < roofPoly.length; k++) {
+              const p = roofPoly[k];
+              ctx.lineTo(sxs(p[0], p[1]), sys(1.15, p[1]));
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+
+      // ── Courier target beacon ────────────────────────────────────────────
+      if (game.mode === 'shift' && game.targetPlace) {
+        const p = game.targetPlace;
+        const dxm = p.x - camX, dym = p.y - camY;
+        const r = -dxm * sinH + dym * cosH, fwd = dxm * cosH + dym * sinH;
+        if (fwd > NEAR && fwd < 320) {
+          const color = game.phase === 'carry' ? '#5de4d3' : '#ffc857';
+          const sx = sxs(r, fwd), gy = sys(0, fwd);
+          const beamW = Math.max(5, Math.min(40, 1.7 * focal / fwd));
+          const topY = sys(18, fwd);
+          ctx.save();
+          ctx.strokeStyle = hexA(color, 0.8);
+          ctx.lineWidth = Math.max(1.2, Math.min(8, 0.55 * focal / fwd));
+          let started = false;
+          ctx.beginPath();
+          for (let k = 0; k <= 28; k++) {
+            const a = (k / 28) * TAU;
+            const wx = p.x + Math.cos(a) * 5.5, wy = p.y + Math.sin(a) * 5.5;
+            const ddx = wx - camX, ddy = wy - camY;
+            const rr2 = -ddx * sinH + ddy * cosH, f2 = ddx * cosH + ddy * sinH;
+            if (f2 < NEAR) { started = false; continue; }
+            const x = sxs(rr2, f2), y = sys(0, f2);
+            if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          const glow = ctx.createLinearGradient(0, gy, 0, topY);
+          glow.addColorStop(0, hexA(color, 0.55));
+          glow.addColorStop(0.55, hexA(color, 0.24));
+          glow.addColorStop(1, hexA(color, 0));
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.moveTo(sx - beamW * 0.5, gy);
+          ctx.lineTo(sx + beamW * 0.5, gy);
+          ctx.lineTo(sx + beamW, topY);
+          ctx.lineTo(sx - beamW, topY);
+          ctx.closePath();
+          ctx.fill();
+          ctx.globalCompositeOperation = 'lighter';
+          const pool = ctx.createRadialGradient(sx, gy, 0, sx, gy, Math.max(18, beamW * 3));
+          pool.addColorStop(0, hexA(color, 0.3));
+          pool.addColorStop(1, hexA(color, 0));
+          ctx.fillStyle = pool;
+          ctx.beginPath();
+          ctx.ellipse(sx, gy, Math.max(18, beamW * 3), Math.max(7, beamW * 1.2), 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // ── Headlight wash ───────────────────────────────────────────────────
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const poolY = horizon + (h - horizon) * 0.78;
+      const hl = ctx.createRadialGradient(cx, poolY, 0, cx, poolY, w * 0.44);
+      hl.addColorStop(0, 'rgba(255, 226, 168, 0.16)');
+      hl.addColorStop(0.5, 'rgba(255, 220, 150, 0.06)');
+      hl.addColorStop(1, 'rgba(255, 220, 150, 0)');
+      ctx.fillStyle = hl;
+      ctx.fillRect(0, horizon, w, h - horizon);
+      ctx.restore();
+
+      // ── Cockpit hood ─────────────────────────────────────────────────────
+      const hoodH = Math.max(84, h * 0.16);
+      const hoodTop = h - hoodH;
+      const police = game.mode === 'police';
+      ctx.save();
+      // Windshield base / cowl.
+      ctx.fillStyle = 'rgba(3, 8, 10, 0.92)';
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      ctx.lineTo(0, hoodTop + hoodH * 0.26);
+      ctx.quadraticCurveTo(w * 0.5, hoodTop - hoodH * 0.2, w, hoodTop + hoodH * 0.26);
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+      // Hood surface.
+      const hg = ctx.createLinearGradient(0, hoodTop, 0, h);
+      if (police) {
+        hg.addColorStop(0, '#eff5f8');
+        hg.addColorStop(0.45, '#c9d9e2');
+        hg.addColorStop(1, '#7c93a3');
+      } else {
+        hg.addColorStop(0, '#ff7a56');
+        hg.addColorStop(0.45, '#e5563c');
+        hg.addColorStop(1, '#932a21');
+      }
+      ctx.fillStyle = hg;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.08, h + 2);
+      ctx.lineTo(w * 0.16, hoodTop + hoodH * 0.44);
+      ctx.quadraticCurveTo(w * 0.5, hoodTop - hoodH * 0.02, w * 0.84, hoodTop + hoodH * 0.44);
+      ctx.lineTo(w * 0.92, h + 2);
+      ctx.closePath();
+      ctx.fill();
+      // Livery stripe.
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(w * 0.08, h + 2);
+      ctx.lineTo(w * 0.16, hoodTop + hoodH * 0.44);
+      ctx.quadraticCurveTo(w * 0.5, hoodTop - hoodH * 0.02, w * 0.84, hoodTop + hoodH * 0.44);
+      ctx.lineTo(w * 0.92, h + 2);
+      ctx.closePath();
+      ctx.clip();
+      if (police) {
+        ctx.fillStyle = 'rgba(47, 99, 217, 0.86)';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.12, hoodTop + hoodH * 0.72);
+        ctx.quadraticCurveTo(w * 0.5, hoodTop + hoodH * 0.36, w * 0.88, hoodTop + hoodH * 0.72);
+        ctx.lineTo(w * 0.9, hoodTop + hoodH * 0.9);
+        ctx.quadraticCurveTo(w * 0.5, hoodTop + hoodH * 0.52, w * 0.1, hoodTop + hoodH * 0.9);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(255, 239, 207, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(w * 0.12, hoodTop + hoodH * 0.64);
+        ctx.quadraticCurveTo(w * 0.5, hoodTop + hoodH * 0.3, w * 0.88, hoodTop + hoodH * 0.64);
+        ctx.lineTo(w * 0.9, hoodTop + hoodH * 0.76);
+        ctx.quadraticCurveTo(w * 0.5, hoodTop + hoodH * 0.42, w * 0.1, hoodTop + hoodH * 0.76);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+      // Cowl lip.
+      ctx.strokeStyle = 'rgba(5, 12, 14, 0.92)';
+      ctx.lineWidth = Math.max(2, h * 0.006);
+      ctx.beginPath();
+      ctx.moveTo(w * 0.03, hoodTop + hoodH * 0.3);
+      ctx.quadraticCurveTo(w * 0.5, hoodTop - hoodH * 0.22, w * 0.97, hoodTop + hoodH * 0.3);
+      ctx.stroke();
+      // Hood centre crease + top highlight.
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5, hoodTop + hoodH * 0.22);
+      ctx.lineTo(w * 0.5, h);
+      ctx.stroke();
+      ctx.restore();
     }
 
     drawSuspectRing(ctx, s, time) {

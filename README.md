@@ -53,6 +53,14 @@ The main map starts in **car-up** mode: it rotates smoothly as you drive so the
 car always faces the top of the screen. Press `C` (or tap the `CAR UP` button)
 to switch between car-up and fixed north-up. The minimap stays north-up.
 
+Press `V` (or tap the `TOP VIEW` button) to switch to **first-person view** —
+a driver's-eye perspective camera at bonnet height, rendered on the same real
+footprints: perspective-projected streets, lit facades with windows and doors,
+pitched roofs and gable ends, building shadows, target beacons and the suspect
+car. The hood is courier orange during a shift and police white/blue in a
+pursuit. First-person view remembers your choice across reloads; the menu
+always shows the top-down town, and zoom keys apply to the top-down map only.
+
 | Key | Action |
 | --- | --- |
 | `W` / `↑` | Accelerate |
@@ -61,6 +69,7 @@ to switch between car-up and fixed north-up. The minimap stays north-up.
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
 | `C` | Map orientation: car-up / north-up |
+| `V` | Toggle first-person view (FPV) / top-down map |
 | `-` / `+` | Zoom the map out (down to the whole town) / in |
 | `0` | Reset zoom |
 | `P` / `Esc` | Pause / resume |
@@ -79,7 +88,7 @@ tyre noise, chimes, countdown beeps) — there are no audio files.
 | [index.html](index.html) | Canvas, HUD, overlays (menu, pause, game over, boot error), touch controls |
 | [style.css](style.css) | Dark "blue hour" styling, responsive and touch layouts |
 | [js/world.js](js/world.js) | Decodes `map-data.js`, builds the road graph, A* routing, nearest-road lookup, building collision grid |
-| [js/gfx.js](js/gfx.js) | Main canvas renderer: land-use, water, rails, roads, pseudo-3D buildings, labels, route, markers, car, lights, skid marks |
+| [js/gfx.js](js/gfx.js) | Main canvas renderer: top-down map with pseudo-3D buildings, labels, route, markers, car, lights, skid marks — plus the perspective first-person (FPV) renderer (`renderFPV`) |
 | [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow |
 | [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes |
 | [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
