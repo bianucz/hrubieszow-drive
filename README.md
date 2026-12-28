@@ -15,6 +15,13 @@ shields, named buildings and landmarks (churches, town halls, schools, hotels,
 shops, …) and 26 real delivery spots (Kaufland, Poczta Polska, Urząd Miasta,
 Browar Sulewski, Pałac Kiesewetterów, …).
 
+Buildings are drawn as pseudo-3D blocks over their real footprints: heights
+come from OSM `building:levels` / `height` tags and sensible per-type defaults,
+then the renderer adds sun-cast shadows, lit facades, window rows, pitched
+tiled roofs with ridge shading and rooftop details. The view stays 2D top-down
+for driving — the extrusion always points up-screen, even in car-up mode — and
+drops to flat merged silhouettes at the whole-town zoom level to stay fast.
+
 ## Run
 
 Serve the folder over HTTP (opening `index.html` via `file://` also works in
@@ -72,12 +79,12 @@ tyre noise, chimes, countdown beeps) — there are no audio files.
 | [index.html](index.html) | Canvas, HUD, overlays (menu, pause, game over, boot error), touch controls |
 | [style.css](style.css) | Dark "blue hour" styling, responsive and touch layouts |
 | [js/world.js](js/world.js) | Decodes `map-data.js`, builds the road graph, A* routing, nearest-road lookup, building collision grid |
-| [js/gfx.js](js/gfx.js) | Main canvas renderer: land-use, water, rails, roads, buildings, labels, route, markers, car, lights, skid marks |
+| [js/gfx.js](js/gfx.js) | Main canvas renderer: land-use, water, rails, roads, pseudo-3D buildings, labels, route, markers, car, lights, skid marks |
 | [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow |
 | [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes |
 | [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
-| [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads |
-| [tools/build_map.py](tools/build_map.py) | Reproducible OSM → `data/map-data.js` generator |
+| [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads; includes per-building height + type metadata |
+| [tools/build_map.py](tools/build_map.py) | Reproducible OSM → `data/map-data.js` generator: roads, land-use, building footprints with height/kind styles |
 | [assets/fonts/](assets/fonts/fonts.css) | Self-hosted Barlow Condensed + Manrope (woff2) |
 
 World coordinates are metres on a local equirectangular projection around

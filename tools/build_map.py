@@ -310,6 +310,123 @@ def building_label_kind(tags: dict, name: str) -> str:
     return "shop"
 
 
+# Building style codes stored parallel to `buildings` so the renderer can draw
+# pseudo-3D blocks: 0 house, 1 residential, 2 outbuilding, 3 commercial,
+# 4 civic, 5 church.
+BUILDING_HOUSE = {
+    "detached", "house", "semidetached_house", "bungalow", "villa", "cottage",
+    "hut", "farmhouse", "manor", "cabin", "static_caravan",
+}
+BUILDING_RESIDENTIAL = {"residential", "apartments", "terrace", "dormitory"}
+BUILDING_OUTBUILDING = {
+    "garage", "garages", "outbuilding", "shed", "roof", "greenhouse", "carport",
+    "farm_auxiliary", "service", "transformer_tower", "construction", "ruins",
+    "toilets", "storage_tank", "barn",
+}
+BUILDING_COMMERCIAL = {
+    "retail", "commercial", "office", "supermarket", "warehouse", "industrial",
+    "hangar", "brewery", "transportation", "kiosk", "shop", "mall", "factory",
+}
+BUILDING_CIVIC = {
+    "public", "civic", "school", "kindergarten", "hospital", "hotel",
+    "fire_station", "sports_hall", "monastery", "college", "university",
+    "townhall", "library", "museum", "community_centre", "preschool",
+}
+BUILDING_CHURCH = {"church", "chapel", "cathedral", "basilica", "temple", "mosque", "synagogue"}
+
+
+def _unit_hash(x: float, y: float) -> float:
+    v = math.sin(x * 0.0129898 + y * 0.078233) * 43758.5453
+    return v - math.floor(v)
+
+
+def building_kind_and_height(tags: dict, area: float, cx: int, cy: int) -> tuple[int, float]:
+    b = tags.get("building", "yes")
+    hsh = _unit_hash(cx, cy)
+    if b in BUILDING_CHURCH:
+        kind = 5
+    elif b in BUILDING_CIVIC:
+        kind = 4
+    elif b in BUILDING_COMMERCIAL:
+        kind = 3
+    elif b in BUILDING_OUTBUILDING:
+        kind = 2
+    elif b in BUILDING_RESIDENTIAL:
+        kind = 1 if b != "apartments" else 1
+    elif b in BUILDING_HOUSE:
+        kind = 0
+    elif b == "yes":
+        kind = 0 if area < 150 else 1 if area < 420 else 3
+    else:
+        kind = 0 if area < 150 else 1 if area < 420 else 3
+
+    height = None
+    raw_h = tags.get("height")
+    if raw_h:
+        try:
+            digits = "".join(ch for ch in str(raw_h).replace(",", ".") if ch.isdigit() or ch in ".")
+            if digits:
+                parsed = float(digits)
+                if 2.0 <= parsed <= 60.0:
+                    height = parsed
+        except ValueError:
+            pass
+    if height is None and tags.get("building:levels"):
+        try:
+            lv = float(str(tags["building:levels"]).replace(",", "."))
+            if 1 <= lv <= 25:
+                height = 0.8 + lv * 2.95
+        except ValueError:
+            pass
+    if height is None:
+        if kind == 5:
+            height = 13.5 + hsh * 4.5
+        elif kind == 4:
+            if b == "school":
+                height = 8.2 + hsh * 1.0
+            elif b == "kindergarten":
+                height = 6.2 + hsh * 0.8
+            elif b == "hospital":
+                height = 12.5
+            elif b == "hotel":
+                height = 10.5
+            elif b == "sports_hall":
+                height = 9.5
+            elif b == "monastery":
+                height = 11.0
+            else:
+                height = 7.4 + hsh * 1.8
+        elif kind == 3:
+            if area < 160:
+                height = 4.8 + hsh * 1.4
+            elif area < 650:
+                height = 6.0 + hsh * 2.0
+            else:
+                height = 8.0 + hsh * 2.4
+        elif kind == 2:
+            if b == "transformer_tower":
+                height = 3.4
+            elif b == "construction":
+                height = 3.6
+            elif b == "service":
+                height = 4.2
+            else:
+                height = 2.9 + hsh * 1.5
+        elif kind == 1:
+            if b == "apartments":
+                height = 12.5 + hsh * 3.0 + (1.5 if area > 700 else 0.0)
+            else:
+                height = 9.4 + hsh * 2.6
+        else:
+            # Detached houses: mostly one or two storeys with varied frontage.
+            if area > 150:
+                height = 7.0 + hsh * 0.8
+            else:
+                height = 5.2 + hsh * 2.2
+    return kind, max(2.8, min(24.0, height))
+
+
+
 def main() -> None:
     roads_raw, land_raw = fetch_all()
 
@@ -358,6 +475,8 @@ def main() -> None:
 
     # ---- land polygons ----
     buildings: list[list[int]] = []
+    building_h: list[int] = []  # height in decimetres
+    building_k: list[str] = []  # kind code per building
     named_buildings: list[tuple[str, dict, int, int]] = []
     areas_by_kind: dict[str, list[list[int]]] = {}
     waters: list[list] = []  # [kind, flat]
@@ -376,16 +495,20 @@ def main() -> None:
             if len(flat) < 8 or flat[:2] != flat[-2:]:
                 continue
             simp = simplify_flat(flat, 0.55)
-            if len(simp) < 8 or poly_area_m2(simp) < 9:
+            area = poly_area_m2(simp)
+            if len(simp) < 8 or area < 9:
                 continue
             buildings.append(simp)
+            xs = simp[0:-2:2]
+            ys = simp[1:-2:2]
+            bcx = round((min(xs) + max(xs)) / 2)
+            bcy = round((min(ys) + max(ys)) / 2)
+            bkind, bh = building_kind_and_height(tags, area, bcx, bcy)
+            building_h.append(round(bh * 10))
+            building_k.append(str(bkind))
             nm = tags.get("name")
             if nm:
-                xs = simp[0:-2:2]
-                ys = simp[1:-2:2]
-                named_buildings.append(
-                    (nm, tags, round((min(xs) + max(xs)) / 2), round((min(ys) + max(ys)) / 2))
-                )
+                named_buildings.append((nm, tags, bcx, bcy))
             continue
 
         kind: str | None = None
@@ -552,6 +675,8 @@ def main() -> None:
         "refs": refs,
         "roads": roads,
         "buildings": buildings,
+        "buildingH": building_h,
+        "buildingK": "".join(building_k),
         "areas": areas_by_kind,
         "waters": waters,
         "rails": rails,
@@ -573,7 +698,7 @@ def main() -> None:
     n_area = sum(len(v) for v in areas_by_kind.values())
     print(f"wrote {OUT.relative_to(ROOT)} ({OUT.stat().st_size / 1024:.0f} KB)")
     print(f"  roads: {len(roads)} ({sum(n for n in (1 for _ in roads))} ways, {len(names)} names)")
-    print(f"  buildings: {len(buildings)}")
+    print(f"  buildings: {len(buildings)} (heights {min(building_h) / 10:.1f}-{max(building_h) / 10:.1f} m, kinds {dict((k, building_k.count(str(k))) for k in range(6))})")
     print(f"  areas: {n_area} {dict((k, len(v)) for k, v in areas_by_kind.items())}")
     print(f"  waters: {len(waters)}  rails: {len(rails)}")
     print(f"  places: {len(places)} {[p[0] for p in places]}")

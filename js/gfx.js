@@ -12,8 +12,44 @@
     forest: '#0f2924', park: '#143a2f', sport: '#1b3b3d', cemetery: '#16302b',
     civic: '#1d3035', urban: '#1e2d33', water: '#153c4e',
   };
-  const BUILDING_FILLS = ['#2f4048', '#34464d', '#39494e', '#2c3c43', '#3b4a4e'];
-  const BUILDING_LARGE = ['#3f4d52', '#445358', '#3b4b52'];
+  // Pseudo-3D building palette per kind (0 house, 1 residential, 2 outbuilding,
+  // 3 commercial, 4 civic, 5 church).
+  const BUILDING_PALETTES = [
+    { walls: ['#c7b59d', '#d4c29a', '#d2cbbb', '#b7a38b', '#c4a487', '#adb5b2', '#c7a089', '#9c8975', '#b36f57', '#d1b690', '#bfae97', '#d6c7b0'],
+      roofs: ['#8f4738', '#9b523e', '#7a4034', '#6b3e35', '#5d5a5c', '#4f4f55', '#6f4a3a', '#48575e', '#7a5140', '#924a3a', '#84473a', '#5c4a44'] },
+    { walls: ['#b9b3a7', '#c4b7a4', '#a9b0ad', '#c8bfae', '#b3aba0', '#9fa8a9', '#c0b4a0', '#b6adb4'],
+      roofs: ['#4b5055', '#55514c', '#5a5859', '#635047', '#474e56', '#4f5354', '#5b5048', '#52585c'] },
+    { walls: ['#8b857b', '#9a8873', '#7f8a88', '#7b6a5b', '#a09280', '#6f7875', '#94836f'],
+      roofs: ['#4c5356', '#55534e', '#5f4a40', '#454e52', '#585a58'] },
+    { walls: ['#aeb7b9', '#b8bcb8', '#c2c0b4', '#9aa6a9', '#b0a898', '#a8b0b3', '#bcbab0'],
+      roofs: ['#3d464c', '#444c51', '#4c5155', '#3a4247', '#54575a', '#41494e'] },
+    { walls: ['#cbbfa8', '#d2c8b3', '#bfc6c6', '#c8b79e', '#d1cbbd', '#c5bba7'],
+      roofs: ['#3f484d', '#474e52', '#524a45', '#3b454a', '#555550', '#454b4e'] },
+    { walls: ['#dbd1bd', '#e2d8c4', '#c9bda8', '#b76b53'],
+      roofs: ['#3c554f', '#47625b', '#7a4a38', '#5a4b45'] },
+  ];
+  const EXTRUDE = 0.42;
+  const rgbCache = new Map();
+  function hexRgb(hex) {
+    let c = rgbCache.get(hex);
+    if (!c) {
+      const n = parseInt(hex.slice(1), 16);
+      c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+      rgbCache.set(hex, c);
+    }
+    return c;
+  }
+  function shadeCss(hex, k) {
+    const c = hexRgb(hex);
+    const r = clamp(Math.round(c[0] * k), 0, 255);
+    const g = clamp(Math.round(c[1] * k), 0, 255);
+    const b = clamp(Math.round(c[2] * k), 0, 255);
+    return `rgb(${r},${g},${b})`;
+  }
+  function hash01(n) {
+    const v = Math.sin(n) * 43758.5453;
+    return v - Math.floor(v);
+  }
   const ROAD_CASING = '#081114';
   const ROAD_FILLS = ['#4c5653', '#434e4e', '#3b4648', '#313c3e', '#2b3638'];
 
@@ -82,20 +118,91 @@
       this.rails = W.railsRaw.map(([kind, flat]) => ({
         kind, active: kind === 'rail', path: buildPath(flat), ...bbox(flat),
       }));
-      // Buildings (with pre-offset shadow paths).
-      this.buildings = W.buildings.map((b) => {
+      // Buildings with pseudo-3D metadata (heights, footprint geometry, palettes).
+      this.buildings = W.buildings.map((b, idx) => {
         const shadowFlat = new Array(b.flat.length);
         for (let i = 0; i < b.flat.length; i += 2) {
-          shadowFlat[i] = b.flat[i] + 8; // +0.8 m
-          shadowFlat[i + 1] = b.flat[i + 1] + 11; // +1.1 m
+          shadowFlat[i] = b.flat[i] + 6; // +0.6 m
+          shadowFlat[i + 1] = b.flat[i + 1] + 9; // +0.9 m
         }
+        const pts = b.pts;
+        const n = pts.length;
+        const closed = n >= 8 && pts[n - 2] === pts[0] && pts[n - 1] === pts[1];
+        const vcount = closed ? n - 2 : n;
+        let area2 = 0, cx = 0, cy = 0;
+        for (let i = 0; i < vcount; i += 2) {
+          const j = (i + 2) % vcount;
+          const x1 = pts[i], y1 = pts[i + 1], x2 = pts[j], y2 = pts[j + 1];
+          const cr = x1 * y2 - x2 * y1;
+          area2 += cr;
+          cx += (x1 + x2) * cr;
+          cy += (y1 + y2) * cr;
+        }
+        let radius = Math.hypot(b.maxX - b.minX, b.maxY - b.minY) / 2 + 0.5;
+        if (Math.abs(area2) > 1e-4) {
+          cx /= 3 * area2; cy /= 3 * area2;
+        } else {
+          cx = (b.minX + b.maxX) / 2; cy = (b.minY + b.maxY) / 2;
+        }
+        // Longest edge sets the roof ridge direction.
+        let bestLen = -1, ridgeX = 1, ridgeY = 0;
+        for (let i = 0; i < vcount; i += 2) {
+          const j = (i + 2) % vcount;
+          const dx = pts[j] - pts[i], dy = pts[j + 1] - pts[i + 1];
+          const len = dx * dx + dy * dy;
+          if (len > bestLen) { bestLen = len; ridgeX = dx; ridgeY = dy; }
+        }
+        const rl = Math.hypot(ridgeX, ridgeY) || 1;
+        ridgeX /= rl; ridgeY /= rl;
+        const h1 = hash01(idx * 12.9898 + b.minX * 0.13 + b.minY * 0.17);
+        const h2 = hash01(idx * 4.1414 + b.maxX * 0.07);
+        const kind = clamp(b.kind || 0, 0, BUILDING_PALETTES.length - 1);
+        const pal = BUILDING_PALETTES[kind];
+        const wallC = pal.walls[(idx * 5 + b.tone * 3) % pal.walls.length];
+        const roofC = pal.roofs[Math.floor(h2 * pal.roofs.length) % pal.roofs.length];
+        const area = Math.abs(area2) / 2;
+        const verts = vcount / 2;
+        const boxFill = area / Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY));
+        const simpleFootprint = verts <= 8 && boxFill > 0.5;
+        const pitched = !simpleFootprint ? false
+          : kind === 5 ? true
+          : kind === 0 ? h1 > 0.06
+          : kind === 1 ? (b.height < 10.5 && area < 460 && h1 > 0.42)
+          : kind === 2 ? h1 > 0.5
+          : kind === 3 ? (area < 260 && h1 > 0.66)
+          : false;
         return {
+          id: idx,
           path: buildPath(b.flat, true),
           shadow: buildPath(shadowFlat, true),
           minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY,
           large: b.large, tone: b.tone,
+          pts, vcount, orient: area2 >= 0 ? 1 : -1,
+          cx, cy, area, radius, height: b.height || 6, kind, pitched,
+          wallC, wallRgb: hexRgb(wallC),
+          roofC, roofRgb: hexRgb(roofC),
+          ridgeX, ridgeY,
+          wallShade: 0.9 + h1 * 0.18,
+          litProb: 0.24 + h1 * 0.2,
+          h1, h2,
         };
       });
+      // Merged flat-town silhouette groups for the whole-town zoom level.
+      {
+        const groups = new Map();
+        const shadowAll = new Path2D();
+        const outlineAll = new Path2D();
+        for (const b of this.buildings) {
+          shadowAll.addPath(b.shadow);
+          outlineAll.addPath(b.path);
+          let gp = groups.get(b.roofC);
+          if (!gp) { gp = new Path2D(); groups.set(b.roofC, gp); }
+          gp.addPath(b.path);
+        }
+        this._townGroups = Array.from(groups, ([color, path]) => ({ color, path }));
+        this._townShadow = shadowAll;
+        this._townOutline = outlineAll;
+      }
       // Labels.
       this.labels = W.labelsRaw.map(([name, cls, ix, iy, ang10]) => ({
         name, cls, x: ix / W.S, y: iy / W.S, ang: (ang10 / 10) * (Math.PI / 180),
@@ -159,7 +266,7 @@
       this.drawRails(ctx, visible);
       this.drawWaterways(ctx, visible);
       this.drawRoads(ctx, visible);
-      this.drawBuildings(ctx, visible);
+      this.drawBuildings(ctx, visible, rot, zoom);
       this.drawLabels(ctx, view, zoom, rot);
       this.drawRefs(ctx, view, zoom, rot);
       ctx.restore();
@@ -371,23 +478,232 @@
       ctx.restore();
     }
 
-    drawBuildings(ctx, visible) {
+    drawBuildings(ctx, visible, rot, zoom) {
+      const vis = this._visB || (this._visB = []);
+      vis.length = 0;
+      for (const b of this.buildings) {
+        if (visible(b)) vis.push(b);
+      }
+      if (!vis.length) return;
+      const sinR = Math.sin(rot || 0), cosR = Math.cos(rot || 0);
+      // Screen axes expressed in world coordinates, so the oblique extrusion
+      // stays upright on screen even while the map rotates.
+      const downX = sinR, downY = cosR;
+      const rightX = cosR, rightY = -sinR;
+      const upX = -downX, upY = -downY;
+      const flatMode = zoom < 0.5;
+      const detail = zoom >= 1.35;
+      const windows = zoom >= 2.4;
+      const roofLineW = Math.max(0.22, 0.65 / zoom);
+      const shadowW = Math.max(0.6, 1.1 / zoom);
+
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.setLineDash([]);
-      // Shadows first so they never cover a neighbouring roof.
-      ctx.fillStyle = 'rgba(3, 8, 10, 0.5)';
-      for (const b of this.buildings) {
-        if (!visible(b)) continue;
-        ctx.fill(b.shadow);
+
+      if (flatMode) {
+        // Whole-town view: merged paths per roof colour keep the city cheap.
+        ctx.fillStyle = 'rgba(3, 8, 10, 0.42)';
+        ctx.fill(this._townShadow);
+        for (const g of this._townGroups) {
+          ctx.fillStyle = shadeCss(g.color, 0.82);
+          ctx.fill(g.path);
+        }
+        ctx.strokeStyle = 'rgba(7, 15, 18, 0.62)';
+        ctx.lineWidth = Math.max(0.18, 0.45 / zoom);
+        ctx.stroke(this._townOutline);
+        ctx.restore();
+        return;
       }
-      for (const b of this.buildings) {
-        if (!visible(b)) continue;
-        ctx.fillStyle = b.large ? BUILDING_LARGE[b.tone % BUILDING_LARGE.length] : BUILDING_FILLS[b.tone % BUILDING_FILLS.length];
+
+      // Ground shadows first, cast down-right and lengthened by height.
+      for (const b of vis) {
+        const h = b.height;
+        const sx = downX * h * 0.30 + rightX * h * 0.16;
+        const sy = downY * h * 0.30 + rightY * h * 0.16;
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = 'rgba(3, 8, 10, 0.40)';
         ctx.fill(b.path);
-        ctx.strokeStyle = '#17262c';
-        ctx.lineWidth = 0.3;
+        ctx.restore();
+      }
+
+      // Painter's order: buildings further up the screen first.
+      vis.sort((a, b) => (a.cx * sinR + a.cy * cosR) - (b.cx * sinR + b.cy * cosR));
+      const roofLine = `rgba(6, 14, 18, 0.7)`;
+
+      for (const b of vis) {
+        const h = b.height;
+        const ex = upX * h * EXTRUDE;
+        const ey = upY * h * EXTRUDE;
+        const pts = b.pts, n = b.vcount;
+        const wc = b.wallRgb;
+        const canWindows = windows && b.kind !== 2 && h >= 4.2 && b.area >= 32;
+
+        // Visible facade quads (those facing the viewer/bottom of the screen).
+        for (let i = 0; i < n; i += 2) {
+          const j = (i + 2) % n;
+          const x1 = pts[i], y1 = pts[i + 1], x2 = pts[j], y2 = pts[j + 1];
+          const dx = x2 - x1, dy = y2 - y1;
+          const len = Math.hypot(dx, dy);
+          if (len < 0.12) continue;
+          const nx = (dy / len) * b.orient, ny = (-dx / len) * b.orient;
+          const facing = nx * downX + ny * downY;
+          if (facing <= 0.001) continue;
+          const side = nx * rightX + ny * rightY;
+          const shade = clamp((0.66 + facing * 0.10 - side * 0.20) * b.wallShade, 0.36, 1.14);
+          ctx.fillStyle = `rgb(${Math.round(wc[0] * shade)},${Math.round(wc[1] * shade)},${Math.round(wc[2] * shade)})`;
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.lineTo(x2 + ex, y2 + ey);
+          ctx.lineTo(x1 + ex, y1 + ey);
+          ctx.closePath();
+          ctx.fill();
+
+          if (!canWindows || len < 2.6) continue;
+          // Windows laid out on the facade parallelogram: u along the wall,
+          // r up the wall from ground (0) to roof (1).
+          const margin = Math.min(1.15, len * 0.16);
+          const usable = len - margin * 2;
+          if (usable < 1.1) continue;
+          const spacing = b.kind === 0 ? 2.25 : b.kind === 1 ? 2.45 : b.kind === 3 ? 2.9 : 2.75;
+          const cols = Math.min(9, Math.max(1, Math.floor(usable / spacing)));
+          const slot = usable / cols;
+          const wwHalf = Math.min(slot * 0.30, b.kind === 3 ? 0.85 : 0.58) / len;
+          const safeX1 = x1 + ex * 0.06, safeY1 = y1 + ey * 0.06;
+          const ewx = ex * 0.88, ewy = ey * 0.88;
+          const floors = clamp(Math.round((h - 0.5) / 2.85), 1, 6);
+          for (let f = 0; f < floors; f++) {
+            const r0 = (f + 0.30) / floors;
+            const r1 = (f + 0.72) / floors;
+            for (let c = 0; c < cols; c++) {
+              const u = (margin + (c + 0.5) * slot) / len;
+              const du = wwHalf;
+              const hv = hash01(b.id * 3.17 + i * 1.93 + c * 7.31 + f * 5.57);
+              if (hv < 0.12) continue; // occasional blank wall bay
+              const lit = hv < b.litProb;
+              const ax = x1 + (x2 - x1) * (u - du), ay = y1 + (y2 - y1) * (u - du);
+              const bx = x1 + (x2 - x1) * (u + du), by = y1 + (y2 - y1) * (u + du);
+              // Rect corners in world space (base at r=0, roof at r=1).
+              const k0 = r0, k1 = r1;
+              ctx.fillStyle = lit
+                ? (hv < b.litProb * 0.35 ? '#ffd489' : '#f4c270')
+                : (shade > 0.85 ? '#142a34' : '#0f222b');
+              ctx.beginPath();
+              ctx.moveTo(safeX1 + (ax - x1) + ewx * k0, safeY1 + (ay - y1) + ewy * k0);
+              ctx.lineTo(safeX1 + (bx - x1) + ewx * k0, safeY1 + (by - y1) + ewy * k0);
+              ctx.lineTo(safeX1 + (bx - x1) + ewx * k1, safeY1 + (by - y1) + ewy * k1);
+              ctx.lineTo(safeX1 + (ax - x1) + ewx * k1, safeY1 + (ay - y1) + ewy * k1);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+        }
+
+        // Roof, lifted by the extrusion offset.
+        ctx.save();
+        ctx.translate(ex, ey);
+        const rc = b.roofRgb;
+        if (b.pitched && detail) {
+          ctx.fillStyle = b.roofC;
+          ctx.fill(b.path);
+          ctx.save();
+          ctx.clip(b.path);
+          const L = b.radius * 1.35;
+          const rx = b.ridgeX, ry = b.ridgeY, px = -ry, py = rx;
+          // Lit slope.
+          ctx.fillStyle = `rgb(${Math.min(255, Math.round(rc[0] * 1.16))},${Math.min(255, Math.round(rc[1] * 1.16))},${Math.min(255, Math.round(rc[2] * 1.16))})`;
+          ctx.beginPath();
+          ctx.moveTo(b.cx - rx * L, b.cy - ry * L);
+          ctx.lineTo(b.cx + rx * L, b.cy + ry * L);
+          ctx.lineTo(b.cx + rx * L + px * L, b.cy + ry * L + py * L);
+          ctx.lineTo(b.cx - rx * L + px * L, b.cy - ry * L + py * L);
+          ctx.closePath();
+          ctx.fill();
+          // Shaded slope.
+          ctx.fillStyle = `rgb(${Math.round(rc[0] * 0.82)},${Math.round(rc[1] * 0.82)},${Math.round(rc[2] * 0.82)})`;
+          ctx.beginPath();
+          ctx.moveTo(b.cx - rx * L, b.cy - ry * L);
+          ctx.lineTo(b.cx + rx * L, b.cy + ry * L);
+          ctx.lineTo(b.cx + rx * L - px * L, b.cy + ry * L - py * L);
+          ctx.lineTo(b.cx - rx * L - px * L, b.cy - ry * L - py * L);
+          ctx.closePath();
+          ctx.fill();
+          // Ridge highlight.
+          ctx.strokeStyle = 'rgba(255, 240, 220, 0.18)';
+          ctx.lineWidth = Math.max(0.14, 0.3 / zoom);
+          ctx.beginPath();
+          ctx.moveTo(b.cx - rx * L, b.cy - ry * L);
+          ctx.lineTo(b.cx + rx * L, b.cy + ry * L);
+          ctx.stroke();
+          // Small chimney tucked near the ridge on houses.
+          if (b.kind === 0 && b.area > 34) {
+            const t = (b.h1 - 0.5) * b.radius * 0.7;
+            const side = (b.h2 - 0.5) * b.radius * 0.42;
+            const chx = b.cx + rx * t + px * side;
+            const chy = b.cy + ry * t + py * side;
+            const cs = 0.34 + b.h2 * 0.22;
+            ctx.translate(chx, chy);
+            ctx.rotate(Math.atan2(ry, rx));
+            ctx.fillStyle = 'rgba(2, 6, 8, 0.34)';
+            ctx.fillRect(-cs * 0.8 + 0.28, -cs * 0.7 + 0.36, cs * 1.9, cs * 1.5);
+            ctx.fillStyle = b.h1 > 0.55 ? '#6d5a4d' : '#75675f';
+            ctx.fillRect(-cs, -cs, cs * 2, cs * 2);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+            ctx.fillRect(-cs, -cs, cs * 2, cs * 0.5);
+            ctx.strokeStyle = 'rgba(5, 10, 12, 0.55)';
+            ctx.lineWidth = Math.max(0.08, 0.16 / zoom);
+            ctx.strokeRect(-cs, -cs, cs * 2, cs * 2);
+          }
+          ctx.restore();
+        } else {
+          ctx.fillStyle = b.roofC;
+          ctx.fill(b.path);
+          if (detail && !b.pitched && b.area > 48) {
+            // Flat roofs: subtle parapet edge, seams and rooftop plant boxes.
+            ctx.save();
+            ctx.clip(b.path);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+            ctx.lineWidth = Math.max(0.35, 1.1 / zoom);
+            ctx.stroke(b.path);
+            const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
+            if (b.area > 340) {
+              ctx.strokeStyle = 'rgba(4, 10, 12, 0.16)';
+              ctx.lineWidth = Math.max(0.12, 0.28 / zoom);
+              ctx.beginPath();
+              for (let k = 1; k <= 2; k++) {
+                const fx = b.minX + bw * (k / 3);
+                ctx.moveTo(fx, b.minY);
+                ctx.lineTo(fx, b.maxY);
+              }
+              ctx.stroke();
+            }
+            const units = b.area > 520 ? 3 : b.area > 180 ? 2 : 1;
+            for (let k = 0; k < units; k++) {
+              const ax = hash01(b.id * 5.13 + k * 9.7);
+              const ay = hash01(b.id * 8.31 + k * 4.3);
+              const sz = 0.75 + hash01(b.id * 2.7 + k * 6.1) * 1.15;
+              const ux = b.minX + bw * (0.22 + 0.56 * ax);
+              const uy = b.minY + bh * (0.22 + 0.56 * ay);
+              ctx.fillStyle = 'rgba(2, 6, 8, 0.36)';
+              ctx.fillRect(ux - sz + 0.34, uy - sz + 0.44, sz * 2, sz * 2);
+              const tone = 0.72 + hash01(b.id * 1.9 + k * 3.3) * 0.34;
+              ctx.fillStyle = shadeCss(b.roofC, tone + 0.28);
+              ctx.fillRect(ux - sz, uy - sz, sz * 2, sz * 2);
+              ctx.fillStyle = shadeCss(b.roofC, tone + 0.5);
+              ctx.fillRect(ux - sz, uy - sz, sz * 2, sz * 0.7);
+              ctx.strokeStyle = 'rgba(5, 10, 12, 0.5)';
+              ctx.lineWidth = Math.max(0.07, 0.14 / zoom);
+              ctx.strokeRect(ux - sz, uy - sz, sz * 2, sz * 2);
+            }
+            ctx.restore();
+          }
+        }
+        ctx.strokeStyle = roofLine;
+        ctx.lineWidth = roofLineW;
         ctx.stroke(b.path);
+        ctx.restore();
       }
       ctx.restore();
     }

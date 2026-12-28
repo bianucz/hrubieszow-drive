@@ -298,7 +298,10 @@
   const brows = Math.ceil((bounds.maxY - bounds.minY + 160) / BCELL);
   const bGrid = new Array(bcols * brows);
 
-  for (const flat of D.buildings) {
+  const heightsRaw = D.buildingH || [];
+  const kindsRaw = D.buildingK || '';
+  for (let bi = 0; bi < D.buildings.length; bi++) {
+    const flat = D.buildings[bi];
     const pts = new Float32Array(flat.length);
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     for (let i = 0; i < flat.length; i += 2) {
@@ -310,11 +313,15 @@
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     }
-    const b = { flat, pts, minX, minY, maxX, maxY };
     const id = buildings.length;
     // Deterministic colour class from footprint size + position.
-    const area = (maxX - minX) * (maxY - minY);
-    b.large = area > 520;
+    const boxArea = (maxX - minX) * (maxY - minY);
+    const b = {
+      flat, pts, minX, minY, maxX, maxY,
+      height: heightsRaw[bi] ? heightsRaw[bi] / S : 6,
+      kind: kindsRaw ? Number(kindsRaw[bi] || 0) : 0,
+    };
+    b.large = boxArea > 520;
     b.tone = (Math.abs(Math.round(minX * 0.37 + minY * 0.61)) + id) % 5;
     buildings.push(b);
     const cx1 = Math.floor((minX - bgX0) / BCELL), cx2 = Math.floor((maxX - bgX0) / BCELL);
