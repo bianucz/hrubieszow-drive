@@ -50,6 +50,8 @@ to switch between car-up and fixed north-up. The minimap stays north-up.
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
 | `C` | Map orientation: car-up / north-up |
+| `-` / `+` | Zoom the map out / in |
+| `0` | Reset zoom |
 | `P` / `Esc` | Pause / resume |
 | `M` | Mute / unmute |
 | `Enter` | Start shift / resume / restart |

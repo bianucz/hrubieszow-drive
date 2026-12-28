@@ -91,6 +91,20 @@
       try { localStorage.setItem(C.CAM_KEY, camMode); } catch (_) { /* ignore */ }
       updateCamButton();
     };
+    const ZOOM_STEP = 1.16, ZOOM_MIN = 0.6, ZOOM_MAX = 1.7;
+    let zoomMult = 1;
+    const zoomToast = () => showToast(`<strong>ZOOM</strong><span>${Math.round(zoomMult * 100)}%</span>`, '', 850);
+    const changeZoom = (dir) => {
+      const next = clamp(zoomMult * Math.pow(ZOOM_STEP, dir), ZOOM_MIN, ZOOM_MAX);
+      if (Math.abs(next - zoomMult) < 1e-3) return;
+      zoomMult = next;
+      zoomToast();
+    };
+    const resetZoom = () => {
+      if (Math.abs(zoomMult - 1) < 1e-3) { zoomToast(); return; }
+      zoomMult = 1;
+      zoomToast();
+    };
     const zoomBase = () => clamp(Math.min(window.innerWidth / 1240, window.innerHeight / 760), 0.58, 1.25);
     const snapAttractCamera = () => {
       game.cam.zoom = zoomBase() * 2.02;
@@ -106,14 +120,14 @@
     };
     const snapCamera = () => {
       game.cam.x = game.car.x; game.cam.y = game.car.y;
-      game.cam.zoom = zoomBase() * 5.4;
+      game.cam.zoom = zoomBase() * 5.4 * zoomMult;
       game.cam.rot = desiredCamRot();
     };
     const updateCamera = (dt) => {
       const car = game.car;
       game.cam.x = damp(game.cam.x, car.x + car.vx * 0.52, 3.8, dt);
       game.cam.y = damp(game.cam.y, car.y + car.vy * 0.52, 3.8, dt);
-      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1));
+      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1)) * zoomMult;
       game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
       game.cam.rot = dampAngle(game.cam.rot, desiredCamRot(), 7, dt);
       const targetShake = car.offroad ? clamp(car.speed * 0.08, 0.3, 2.2) : 0;
@@ -817,6 +831,14 @@
       if (e.repeat) return;
       if (e.code === 'KeyM') { toggleSound(); return; }
       if (e.code === 'KeyC') { toggleCamera(); return; }
+      if (e.code === 'Minus' || e.code === 'NumpadSubtract' || e.code === 'Equal' || e.code === 'NumpadAdd' || e.code === 'Digit0' || e.code === 'Numpad0') {
+        if (game.state === 'playing') {
+          e.preventDefault();
+          if (e.code === 'Digit0' || e.code === 'Numpad0') resetZoom();
+          else changeZoom(e.code === 'Minus' || e.code === 'NumpadSubtract' ? -1 : 1);
+        }
+        return;
+      }
       if (e.code === 'KeyP') { if (game.state === 'playing' || game.state === 'paused') { e.preventDefault(); togglePause(); } return; }
       if (e.code === 'Escape') {
         if (game.state === 'playing') { e.preventDefault(); pauseGame(); }
@@ -888,7 +910,7 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, zoom: () => zoomMult };
     updateSoundButton();
     updateCamButton();
     showMenu();
