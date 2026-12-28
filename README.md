@@ -38,6 +38,10 @@ Any static host works: the whole game is `index.html`, `style.css`, `js/`,
 The dotted line on the road and on the minimap is the route to your current
 target. If the target is off-screen, the edge badge points towards it.
 
+The main map starts in **car-up** mode: it rotates smoothly as you drive so the
+car always faces the top of the screen. Press `C` (or tap the `CAR UP` button)
+to switch between car-up and fixed north-up. The minimap stays north-up.
+
 | Key | Action |
 | --- | --- |
 | `W` / `↑` | Accelerate |
@@ -45,6 +49,7 @@ target. If the target is off-screen, the edge badge points towards it.
 | `A` `D` / `←` `→` | Steer |
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
+| `C` | Map orientation: car-up / north-up |
 | `P` / `Esc` | Pause / resume |
 | `M` | Mute / unmute |
 | `Enter` | Start shift / resume / restart |

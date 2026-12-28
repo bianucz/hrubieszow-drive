@@ -28,7 +28,7 @@
       odo: $('odo'), minimapCard: $('minimap-card'),
       offroad: $('offroad-warn'), hint: $('controls-hint'), toast: $('toast'),
       targetBadge: $('target-badge'), tbTag: $('tb-tag'), tbName: $('tb-name'), tbDist: $('tb-dist'),
-      btnSound: $('btn-sound'), btnPause: $('btn-pause'), soundLabel: $('sound-label'),
+      btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
       btnStart: $('btn-start'), btnFree: $('btn-free'),
       btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'), pauseCopy: $('pause-copy'),
       overScore: $('over-score'), newBest: $('new-best'), overDeliveries: $('over-deliveries'),
@@ -59,7 +59,7 @@
       score: 0, deliveries: 0, timeLeft: C.SHIFT_START, route: null, routeDist: 0, legDist: 0,
       time: 0, shake: 0, timeScale: 1,
       car: { x: W.startPoint.x, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, steer: 0, speed: 0, vf: 0, braking: false, drifting: false, offroad: false, near: null },
-      cam: { x: 0, y: 0, zoom: 2.6 },
+      cam: { x: 0, y: 0, zoom: 2.6, rot: 0 },
       skids: [], particles: [], bursts: [],
       stats: { distance: 0, topSpeed: 0 },
       _badgeOff: null, _offroadShown: false, _low: false,
@@ -73,24 +73,49 @@
     let hintTimer = 0, toastTimer = 0, attractT = 0, lastFrame = performance.now();
 
     // ── camera ─────────────────────────────────────────────────────────────
+    let camMode = 'heading';
+    try {
+      const savedCam = localStorage.getItem(C.CAM_KEY);
+      if (savedCam === 'north') camMode = 'north';
+    } catch (_) { /* ignore */ }
+    const dampAngle = (cur, target, lambda, dt) => {
+      const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
+      return cur + d * (1 - Math.exp(-lambda * dt));
+    };
+    const desiredCamRot = () => (camMode === 'heading' ? -Math.PI / 2 - game.car.h : 0);
+    const updateCamButton = () => {
+      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? 'CAR UP' : 'NORTH UP';
+    };
+    const toggleCamera = () => {
+      camMode = camMode === 'heading' ? 'north' : 'heading';
+      try { localStorage.setItem(C.CAM_KEY, camMode); } catch (_) { /* ignore */ }
+      updateCamButton();
+    };
     const zoomBase = () => clamp(Math.min(window.innerWidth / 1240, window.innerHeight / 760), 0.58, 1.25);
     const snapAttractCamera = () => {
       game.cam.zoom = zoomBase() * 2.02;
       game.cam.x = 300 + Math.sin(attractT * 0.055) * 260;
       game.cam.y = 20 + Math.cos(attractT * 0.045) * 190;
+      game.cam.rot = 0;
     };
     const updateAttractCamera = (dt) => {
       game.cam.x = damp(game.cam.x, 300 + Math.sin(attractT * 0.055) * 260 + Math.sin(attractT * 0.13) * 30, 1.2, dt);
       game.cam.y = damp(game.cam.y, 20 + Math.cos(attractT * 0.045) * 190, 1.2, dt);
       game.cam.zoom = damp(game.cam.zoom, zoomBase() * 2.02, 1.4, dt);
+      game.cam.rot = dampAngle(game.cam.rot, 0, 4, dt);
     };
-    const snapCamera = () => { game.cam.x = game.car.x; game.cam.y = game.car.y; game.cam.zoom = zoomBase() * 5.4; };
+    const snapCamera = () => {
+      game.cam.x = game.car.x; game.cam.y = game.car.y;
+      game.cam.zoom = zoomBase() * 5.4;
+      game.cam.rot = desiredCamRot();
+    };
     const updateCamera = (dt) => {
       const car = game.car;
       game.cam.x = damp(game.cam.x, car.x + car.vx * 0.52, 3.8, dt);
       game.cam.y = damp(game.cam.y, car.y + car.vy * 0.52, 3.8, dt);
       const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1));
       game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
+      game.cam.rot = dampAngle(game.cam.rot, desiredCamRot(), 7, dt);
       const targetShake = car.offroad ? clamp(car.speed * 0.08, 0.3, 2.2) : 0;
       game.shake = game.shake > targetShake ? Math.max(targetShake, game.shake - dt * 32) : damp(game.shake, targetShake, 6, dt);
     };
@@ -791,6 +816,7 @@
       }
       if (e.repeat) return;
       if (e.code === 'KeyM') { toggleSound(); return; }
+      if (e.code === 'KeyC') { toggleCamera(); return; }
       if (e.code === 'KeyP') { if (game.state === 'playing' || game.state === 'paused') { e.preventDefault(); togglePause(); } return; }
       if (e.code === 'Escape') {
         if (game.state === 'playing') { e.preventDefault(); pauseGame(); }
@@ -852,6 +878,7 @@
     bindClick(el.btnStart, () => startRun('shift'));
     bindClick(el.btnFree, () => startRun('free'));
     bindClick(el.btnSound, () => { toggleSound(); el.btnSound.blur(); });
+    bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
     bindClick(el.btnPause, () => { togglePause(); el.btnPause.blur(); });
     bindClick(el.btnResume, () => resumeGame());
     bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : 'shift'));
@@ -861,8 +888,9 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera };
     updateSoundButton();
+    updateCamButton();
     showMenu();
     measureUi();
     requestAnimationFrame(frame);

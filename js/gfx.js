@@ -113,7 +113,9 @@
     }
 
     worldToScreen(x, y, cam) {
-      return { x: (x - cam.x) * cam.zoom + this.w / 2, y: (y - cam.y) * cam.zoom + this.h / 2 };
+      const dx = (x - cam.x) * cam.zoom, dy = (y - cam.y) * cam.zoom;
+      const rot = cam.rot || 0, c = Math.cos(rot), s = Math.sin(rot);
+      return { x: dx * c - dy * s + this.w / 2, y: dx * s + dy * c + this.h / 2 };
     }
 
     render(game) {
@@ -127,14 +129,17 @@
       const sh = game.shake || 0;
       const sx = sh ? (Math.random() - 0.5) * sh * 2 : 0;
       const sy = sh ? (Math.random() - 0.5) * sh * 2 : 0;
+      const rot = cam.rot || 0;
+      const rad = Math.hypot(w, h) / 2 / zoom + 40;
       const view = {
-        x1: cam.x - w / 2 / zoom - 30, x2: cam.x + w / 2 / zoom + 30,
-        y1: cam.y - h / 2 / zoom - 30, y2: cam.y + h / 2 / zoom + 30,
+        x1: cam.x - rad, x2: cam.x + rad,
+        y1: cam.y - rad, y2: cam.y + rad,
       };
       const visible = (b) => b.maxX >= view.x1 && b.minX <= view.x2 && b.maxY >= view.y1 && b.minY <= view.y2;
 
       ctx.save();
       ctx.translate(w / 2 + sx, h / 2 + sy);
+      ctx.rotate(rot);
       ctx.scale(zoom, zoom);
       ctx.translate(-cam.x, -cam.y);
 
@@ -143,8 +148,8 @@
       this.drawWaterways(ctx, visible);
       this.drawRoads(ctx, visible);
       this.drawBuildings(ctx, visible);
-      this.drawLabels(ctx, view, zoom);
-      this.drawRefs(ctx, view, zoom);
+      this.drawLabels(ctx, view, zoom, rot);
+      this.drawRefs(ctx, view, zoom, rot);
 
       if (game.state !== 'menu' && game.car) {
         this.drawSkids(ctx, game, time);
@@ -282,7 +287,7 @@
       ctx.restore();
     }
 
-    drawLabels(ctx, view, zoom) {
+    drawLabels(ctx, view, zoom, camRot) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -296,9 +301,13 @@
         const weight = l.cls <= 2 ? 800 : 700;
         const fill = l.cls <= 1 ? 'rgba(233,220,188,0.88)' : l.cls === 2 ? 'rgba(196,208,200,0.76)' : 'rgba(154,173,168,0.7)';
         const text = l.cls <= 2 ? l.name.toUpperCase() : l.name;
+        let a = l.ang + camRot;
+        a = Math.atan2(Math.sin(a), Math.cos(a));
+        if (a > Math.PI / 2) a -= Math.PI;
+        else if (a < -Math.PI / 2) a += Math.PI;
         ctx.save();
         ctx.translate(l.x, l.y);
-        ctx.rotate(l.ang);
+        ctx.rotate(a - camRot);
         ctx.scale(1 / zoom, 1 / zoom);
         ctx.font = `${weight} ${size}px Manrope, "Avenir Next", sans-serif`;
         ctx.strokeStyle = 'rgba(7, 15, 17, 0.9)';
@@ -311,7 +320,7 @@
       ctx.restore();
     }
 
-    drawRefs(ctx, view, zoom) {
+    drawRefs(ctx, view, zoom, camRot) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -320,6 +329,7 @@
         const major = r.ref !== '844';
         ctx.save();
         ctx.translate(r.x, r.y);
+        ctx.rotate(-camRot);
         ctx.scale(1 / zoom, 1 / zoom);
         const w = r.ref.length > 2 ? 29 : 24;
         ctx.fillStyle = major ? '#bf3c36' : '#e2ab3c';

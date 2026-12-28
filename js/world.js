@@ -33,6 +33,7 @@
   C.ROAD_WIDTHS = [10.4, 8.8, 7.4, 6.3, 5.3]; // primary, secondary, tertiary, residential, living
   C.BEST_KEY = 'hrubieszow-drive-best-v1';
   C.MUTE_KEY = 'hrubieszow-drive-muted-v1';
+  C.CAM_KEY = 'hrubieszow-drive-camera-v1';
 
   const D = window.HRUB_MAP;
   if (!D) throw new Error('Map data failed to load (data/map-data.js).');
