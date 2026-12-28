@@ -2,6 +2,8 @@
 
 ![Hrubieszów Drive start screen](assets/og-cover.jpg)
 
+**Play online:** <https://bianucz.github.io/hrubieszow-drive/>
+
 A tiny open-world courier game that runs in the browser on the real streets of
 Hrubieszów, Poland. Pick up a parcel, follow the route, deliver it before the
 clock runs out. No build step, no runtime dependencies — plain HTML, CSS,
