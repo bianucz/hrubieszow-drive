@@ -1,0 +1,95 @@
+# Hrubieszów Drive — Kurier Miejski
+
+![Hrubieszów Drive start screen](assets/og-cover.jpg)
+
+A tiny open-world courier game that runs in the browser on the real streets of
+Hrubieszów, Poland. Pick up a parcel, follow the route, deliver it before the
+clock runs out. No build step, no runtime dependencies — plain HTML, CSS,
+Canvas 2D and WebAudio.
+
+Map data comes from OpenStreetMap (© OpenStreetMap contributors, ODbL): real
+roads, buildings, land-use, railways, the Huczwa, street names, DK74/DW844
+shields and 26 real delivery spots (Kaufland, Poczta Polska, Urząd Miasta,
+Browar Sulewski, Pałac Kiesewetterów, …).
+
+## Run
+
+Serve the folder over HTTP (opening `index.html` via `file://` also works in
+most browsers, but HTTP is the reliable way):
+
+```sh
+cd hrubieszow-drive
+python3 -m http.server 8091
+# open http://localhost:8091
+```
+
+Any static host works: the whole game is `index.html`, `style.css`, `js/`,
+`data/map-data.js` and `assets/fonts/`.
+
+## Play
+
+| Mode | What it is |
+| --- | --- |
+| **Courier Shift** | 90 seconds on the clock. Drive to the amber **PICK UP** marker, then to the cyan **DROP OFF** marker. Each delivery adds score and time; the shift ends when the clock hits zero. Best shift is saved locally. |
+| **Free Roam** | No clock, no parcels. The HUD shows distance driven and top speed instead. |
+
+The dotted line on the road and on the minimap is the route to your current
+target. If the target is off-screen, the edge badge points towards it.
+
+| Key | Action |
+| --- | --- |
+| `W` / `↑` | Accelerate |
+| `S` / `↓` | Brake / reverse |
+| `A` `D` / `←` `→` | Steer |
+| `Space` | Handbrake (drift) |
+| `R` | Put the car back on the nearest road |
+| `P` / `Esc` | Pause / resume |
+| `M` | Mute / unmute |
+| `Enter` | Start shift / resume / restart |
+
+Touch devices get on-screen steering, brake, drift and gas buttons. Driving on
+pavement, grass or courtyards cuts grip and speed; buildings are solid and the
+edge of the playable area turns you back. Sound is procedural WebAudio (engine,
+tyre noise, chimes, countdown beeps) — there are no audio files.
+
+## How it is put together
+
+| File | Role |
+| --- | --- |
+| [index.html](index.html) | Canvas, HUD, overlays (menu, pause, game over, boot error), touch controls |
+| [style.css](style.css) | Dark "blue hour" styling, responsive and touch layouts |
+| [js/world.js](js/world.js) | Decodes `map-data.js`, builds the road graph, A* routing, nearest-road lookup, building collision grid |
+| [js/gfx.js](js/gfx.js) | Main canvas renderer: land-use, water, rails, roads, buildings, labels, route, markers, car, lights, skid marks |
+| [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow |
+| [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes |
+| [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
+| [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads |
+| [tools/build_map.py](tools/build_map.py) | Reproducible OSM → `data/map-data.js` generator |
+| [assets/fonts/](assets/fonts/fonts.css) | Self-hosted Barlow Condensed + Manrope (woff2) |
+
+World coordinates are metres on a local equirectangular projection around
+`50.8060° N, 23.8925° E` (`x` east, `y` south). Stored coordinates in
+`map-data.js` are integer decimetres; `meta.bounds` is
+`[-2280, -1775, 2280, 1775]` metres. Shared OSM nodes have identical decimetre
+coordinates across ways, so the routing graph keys vertices on those
+coordinates.
+
+## Rebuilding the map (optional)
+
+`data/map-data.js` is committed, so this is only needed to refresh the city
+data or change the playable bounds / POIs:
+
+```sh
+python3 tools/build_map.py
+```
+
+The script fetches from the Overpass API (needs network access and a
+`User-Agent` header, which it sets), caches raw responses in `tools/.cache/`
+(gitignored), and writes `data/map-data.js`. The playable bounding box and the
+curated POI list live at the top of [tools/build_map.py](tools/build_map.py).
+
+## Attribution
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright),
+available under the Open Database License (ODbL). This project is not
+affiliated with Google Maps.

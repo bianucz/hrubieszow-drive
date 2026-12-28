@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hrubieszów Drive — a tiny city courier game</title>
+  <meta name="description" content="Drive real streets of Hrubieszów, Poland. A tiny open-world courier game built on OpenStreetMap — pick up, deliver, beat the clock.">
+  <meta name="theme-color" content="#071014">
+  <meta property="og:title" content="Hrubieszów Drive">
+  <meta property="og:description" content="A tiny open-world courier game on the real streets of Hrubieszów, Poland.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/og-cover.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b171b'/%3E%3Cpath d='M13 37l6-14h17l8 9h8v9H13z' fill='%23ffc857'/%3E%3Ccircle cx='23' cy='42' r='5' fill='%23f2efe4'/%3E%3Ccircle cx='44' cy='42' r='5' fill='%23f2efe4'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" data-state="menu">
+  <canvas id="game" aria-label="Hrubieszów street map and driving game"></canvas>
+  <div class="fx-vignette" aria-hidden="true"></div>
+  <div class="fx-grain" aria-hidden="true"></div>
+
+  <!-- ───────────── HUD ───────────── -->
+  <div id="hud" class="hud" aria-hidden="true">
+    <header class="hud-top">
+      <div class="brand-chip">
+        <span class="brand-flag" aria-hidden="true"></span>
+        <div class="brand-text">
+          <div class="brand-name">HRUBIESZÓW <b>DRIVE</b></div>
+          <div class="brand-mode" id="mode-label">COURIER SHIFT</div>
+        </div>
+      </div>
+
+      <div class="mission-card" id="mission-card">
+        <div class="mission-row">
+          <span class="mission-tag" id="mission-tag">PICK UP</span>
+          <span class="mission-name" id="mission-name">Kaufland</span>
+          <span class="mission-dist" id="mission-dist">0 m</span>
+        </div>
+        <div class="mission-meta" id="mission-meta">
+          <div class="timer-wrap">
+            <span class="timer" id="timer">01:30</span>
+            <span class="timer-label">SHIFT LEFT</span>
+          </div>
+          <div class="timer-bar"><i id="timer-fill"></i></div>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <div class="score-card">
+          <div class="score-item">
+            <span class="label" id="score-label">SCORE</span>
+            <span class="value" id="score">0</span>
+          </div>
+          <span class="score-rule" aria-hidden="true"></span>
+          <div class="score-item align-end">
+            <span class="label" id="deliveries-label">DELIVERIES</span>
+            <span class="value" id="deliveries">0</span>
+          </div>
+        </div>
+        <div class="actions-col">
+          <button id="btn-sound" class="hud-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound"><span class="dot" aria-hidden="true"></span><span id="sound-label">SOUND ON</span></button>
+          <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)" aria-label="Pause"><span class="pause-glyph" aria-hidden="true"></span>PAUSE</button>
+        </div>
+      </div>
+    </header>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <div id="offroad-warn" class="offroad-warn" aria-live="off">OFF ROAD · GRIP LOST</div>
+
+    <div class="speed-card" id="speed-card">
+      <div class="speed-main">
+        <span id="speed">0</span>
+        <span class="speed-unit">KM/H</span>
+      </div>
+      <div class="speed-side">
+        <span class="gear" id="gear">N</span>
+        <span class="speed-bar"><i id="speed-fill"></i></span>
+      </div>
+      <div class="street" id="street">Hrubieszów</div>
+    </div>
+
+    <aside class="minimap-card" id="minimap-card" aria-label="Minimap">
+      <div class="minimap-head"><span>HRUBIESZÓW</span><span class="compass">N <i>↑</i></span></div>
+      <canvas id="minimap" width="400" height="312" aria-hidden="true"></canvas>
+      <div class="minimap-foot"><span id="odo">0.0 KM DRIVEN</span><span>OPEN STREET MAP</span></div>
+    </aside>
+
+    <div class="controls-hint" id="controls-hint" aria-hidden="true">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> DRIVE</span>
+      <span><kbd>SPACE</kbd> HANDBRAKE</span>
+      <span><kbd>R</kbd> RESET CAR</span>
+      <span><kbd>P</kbd> PAUSE</span>
+    </div>
+
+    <div id="target-badge" class="target-badge pickup" aria-hidden="true">
+      <span class="tb-arrow"></span>
+      <span class="tb-tag" id="tb-tag">PICK UP</span>
+      <span class="tb-name" id="tb-name">Kaufland</span>
+      <span class="tb-dist" id="tb-dist">0 m</span>
+    </div>
+  </div>
+
+  <!-- ───────────── TOUCH CONTROLS ───────────── -->
+  <div id="touch" class="touch" aria-hidden="true">
+    <div class="touch-group touch-steer">
+      <button type="button" data-action="left" aria-label="Steer left"><span>‹</span></button>
+      <button type="button" data-action="right" aria-label="Steer right"><span>›</span></button>
+    </div>
+    <div class="touch-group touch-pedals">
+      <button type="button" class="t-hand" data-action="hand">DRIFT</button>
+      <button type="button" class="t-brake" data-action="brake">BRAKE</button>
+      <button type="button" class="t-gas" data-action="gas">GAS</button>
+    </div>
+  </div>
+
+  <!-- ───────────── MENU ───────────── -->
+  <section id="overlay-menu" class="overlay overlay-menu" aria-label="Start screen">
+    <div class="menu-left">
+      <div class="eyebrow"><span class="pl-flag" aria-hidden="true"></span>HRUBIESZÓW, POLAND <i>·</i> REAL STREETS <i>·</i> OPEN STREET MAP</div>
+      <h1 class="hero-title">
+        <span class="hero-city">HRUBIESZÓW</span>
+        <span class="hero-drive"><em>DRIVE</em><span class="hero-sub">KURIER MIEJSKI</span></span>
+      </h1>
+      <p class="hero-copy">A tiny open-world courier game on the real streets of Hrubieszów. Pick up the parcel, thread the streets, and deliver before the clock runs out.</p>
+      <div class="menu-actions">
+        <button id="btn-start" class="btn btn-primary" type="button"><span>START SHIFT</span><kbd>ENTER</kbd></button>
+        <button id="btn-free" class="btn btn-ghost" type="button"><span>FREE ROAM</span></button>
+      </div>
+      <div class="controls-row" aria-label="Controls">
+        <span class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> drive</span>
+        <span class="ctrl"><kbd>SPACE</kbd> handbrake</span>
+        <span class="ctrl"><kbd>R</kbd> reset car</span>
+        <span class="ctrl"><kbd>P</kbd> pause</span>
+      </div>
+      <div class="menu-credit menu-credit-inline">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
+    </div>
+
+    <div class="menu-right">
+      <div class="brief-card">
+        <div class="brief-head"><span>SHIFT BRIEF</span><span class="brief-tag">NO. 01</span></div>
+        <div class="brief-grid">
+          <div><b>4.6</b><span>km² of real city</span></div>
+          <div><b id="brief-streets">109</b><span>named streets</span></div>
+          <div><b id="brief-places">26</b><span>delivery spots</span></div>
+        </div>
+        <div class="brief-how">
+          <div><span class="how-dot pickup"></span><p><strong>Pick up</strong> the parcel at the amber marker.</p></div>
+          <div><span class="how-dot drop"></span><p><strong>Deliver</strong> it to the cyan marker for points and extra time.</p></div>
+        </div>
+        <div class="brief-best">
+          <span>BEST SHIFT</span>
+          <strong id="brief-best">—</strong>
+        </div>
+      </div>
+      <div class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
+    </div>
+
+    <div class="menu-coords" aria-hidden="true">50.8060° N · 23.8925° E</div>
+  </section>
+
+  <!-- ───────────── PAUSE ───────────── -->
+  <section id="overlay-pause" class="overlay overlay-center hidden" aria-label="Paused">
+    <div class="dialog">
+      <div class="dialog-kicker">TAKE A BREATH</div>
+      <h2 class="dialog-title">PAUSED</h2>
+      <p class="dialog-copy" id="pause-copy">The clock is stopped. Hrubieszów will wait.</p>
+      <div class="dialog-actions">
+        <button id="btn-resume" class="btn btn-primary" type="button"><span>RESUME</span><kbd>P</kbd></button>
+        <button id="btn-pause-restart" class="btn btn-ghost" type="button"><span>RESTART</span></button>
+        <button id="btn-pause-menu" class="btn btn-text" type="button">QUIT TO MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── GAME OVER ───────────── -->
+  <section id="overlay-over" class="overlay overlay-center hidden" aria-label="Shift over">
+    <div class="dialog dialog-over">
+      <div class="dialog-kicker">TIME'S UP</div>
+      <h2 class="dialog-title">SHIFT OVER</h2>
+      <div class="over-score">
+        <span class="over-score-label">FINAL SCORE</span>
+        <span class="over-score-value" id="over-score">0</span>
+        <span class="new-best hidden" id="new-best">NEW BEST SHIFT</span>
+      </div>
+      <div class="over-stats">
+        <div><span>DELIVERIES</span><b id="over-deliveries">0</b></div>
+        <div><span>DISTANCE</span><b id="over-distance">0.0 km</b></div>
+        <div><span>TOP SPEED</span><b id="over-top">0 km/h</b></div>
+        <div><span>BEST SHIFT</span><b id="over-best">0</b></div>
+      </div>
+      <div class="dialog-actions">
+        <button id="btn-again" class="btn btn-primary" type="button"><span>DRIVE AGAIN</span><kbd>ENTER</kbd></button>
+        <button id="btn-over-free" class="btn btn-ghost" type="button"><span>FREE ROAM</span></button>
+        <button id="btn-over-menu" class="btn btn-text" type="button">MENU</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="boot-error" class="boot-error hidden" role="alert"></div>
+</div>
+<script src="data/map-data.js"></script>
+<script src="js/world.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/minimap.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

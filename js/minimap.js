@@ -1,0 +1,180 @@
+/* Hrubieszów Drive — minimap: static city overview + live route, target and car */
+(() => {
+  'use strict';
+  const HD = window.HD;
+  const W = HD.world;
+  const { TAU, hexA } = HD.util;
+
+  const AREA_FILL = {
+    residential: null, farmland: '#18261f', green: '#153028', allotment: '#1a3026',
+    forest: '#122c25', park: '#15362c', sport: '#1c3739', cemetery: '#173029',
+    civic: '#1b2d32', urban: '#1d2e33', water: '#173f50',
+  };
+  const MINI_ROAD_FILL = ['#7b8580', '#6e7a77', '#5f6d6b', '#405254', '#3a4b4d'];
+  const MINI_ROAD_CASING = [5.4, 4.7, 3.9, 2.8, 2.3];
+  const MINI_ROAD_WIDTH = [3.2, 2.7, 2.2, 1.25, 1.0];
+
+  function addPoly(path, flat, sx, ox, sy, oy) {
+    for (let i = 0; i < flat.length; i += 2) {
+      const x = flat[i] / W.S, y = flat[i + 1] / W.S;
+      if (i === 0) path.moveTo(x * sx + ox, y * sy + oy);
+      else path.lineTo(x * sx + ox, y * sy + oy);
+    }
+    path.closePath();
+  }
+
+  class Minimap {
+    constructor(canvas) {
+      this.canvas = canvas;
+      this.ctx = canvas.getContext('2d');
+      this.w = canvas.width;
+      this.h = canvas.height;
+      const bw = W.bounds.maxX - W.bounds.minX;
+      const bh = W.bounds.maxY - W.bounds.minY;
+      const pad = 8;
+      this.scale = Math.min((this.w - pad * 2) / bw, (this.h - pad * 2) / bh);
+      this.offX = (this.w - bw * this.scale) / 2 - W.bounds.minX * this.scale;
+      this.offY = (this.h - bh * this.scale) / 2 - W.bounds.minY * this.scale;
+      this.mapRect = {
+        x: W.bounds.minX * this.scale + this.offX,
+        y: W.bounds.minY * this.scale + this.offY,
+        w: bw * this.scale,
+        h: bh * this.scale,
+      };
+      this.bg = this.buildBackground();
+    }
+
+    px(x) { return x * this.scale + this.offX; }
+    py(y) { return y * this.scale + this.offY; }
+
+    buildBackground() {
+      const c = document.createElement('canvas');
+      c.width = this.w; c.height = this.h;
+      const ctx = c.getContext('2d');
+      const r = this.mapRect;
+      ctx.fillStyle = '#0c191d';
+      ctx.fillRect(0, 0, this.w, this.h);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+
+      // Land + subtle grid of land-use colours.
+      ctx.fillStyle = '#12272a';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      for (const kind of Object.keys(AREA_FILL)) {
+        const fill = AREA_FILL[kind];
+        const list = W.areasRaw[kind];
+        if (!fill || !list || !list.length) continue;
+        const path = new Path2D();
+        for (const flat of list) addPoly(path, flat, this.scale, this.offX, this.scale, this.offY);
+        ctx.fillStyle = fill;
+        ctx.fill(path);
+      }
+
+      // Roads.
+      const paths = [new Path2D(), new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+      for (const road of W.roads) {
+        const path = paths[road.cls];
+        const flat = road.flat;
+        for (let i = 0; i < flat.length; i += 2) {
+          const x = (flat[i] / W.S) * this.scale + this.offX;
+          const y = (flat[i + 1] / W.S) * this.scale + this.offY;
+          if (i === 0) path.moveTo(x, y);
+          else path.lineTo(x, y);
+        }
+      }
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#081216';
+      for (let cls = 0; cls < 5; cls++) {
+        ctx.lineWidth = MINI_ROAD_CASING[cls];
+        ctx.stroke(paths[cls]);
+      }
+      for (let cls = 4; cls >= 0; cls--) {
+        ctx.strokeStyle = MINI_ROAD_FILL[cls];
+        ctx.lineWidth = MINI_ROAD_WIDTH[cls];
+        ctx.stroke(paths[cls]);
+      }
+      ctx.restore();
+
+      // Map edge.
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+      return c;
+    }
+
+    draw(game) {
+      const ctx = this.ctx;
+      const r = this.mapRect;
+      ctx.clearRect(0, 0, this.w, this.h);
+      ctx.drawImage(this.bg, 0, 0);
+
+      const { car, route, phase, targetPlace, time } = game;
+      if (!car) return;
+      const color = phase === 'carry' ? '#5de4d3' : '#ffc857';
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(r.x, r.y, r.w, r.h);
+      ctx.clip();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      if (route && route.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(this.px(route[0][0]), this.py(route[0][1]));
+        for (let i = 1; i < route.length; i++) ctx.lineTo(this.px(route[i][0]), this.py(route[i][1]));
+        ctx.strokeStyle = hexA(color, 0.22);
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 4.4;
+        ctx.setLineDash([10, 8]);
+        ctx.lineDashOffset = -((time * 20) % 18);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      if (targetPlace) {
+        const x = this.px(targetPlace.x), y = this.py(targetPlace.y);
+        const pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
+        ctx.fillStyle = hexA(color, 0.16 + 0.14 * pulse);
+        ctx.beginPath();
+        ctx.arc(x, y, 18 + pulse * 4, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(x, y, 9.5, 0, TAU);
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x, y, 4.8, 0, TAU);
+        ctx.fill();
+      }
+
+      // Car arrow.
+      const x = this.px(car.x), y = this.py(car.y);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(car.h);
+      ctx.fillStyle = '#ff6b4a';
+      ctx.strokeStyle = '#071013';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(15, 0);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(-5, 0);
+      ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.restore();
+    }
+  }
+
+  HD.createMinimap = (canvas) => new Minimap(canvas);
+})();
