@@ -123,6 +123,26 @@
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
+      // Home marker (ul. Różana 5).
+      if (W.home) {
+        const hx = this.px(W.home.x), hy = this.py(W.home.y);
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.fillStyle = 'rgba(7, 15, 17, 0.82)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 8.5, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.moveTo(0, -5.2);
+        ctx.lineTo(5.2, -0.2);
+        ctx.lineTo(-5.2, -0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-3.2, -0.2, 6.4, 4.2);
+        ctx.restore();
+      }
+
       if (route && route.length > 1) {
         ctx.beginPath();
         ctx.moveTo(this.px(route[0][0]), this.py(route[0][1]));

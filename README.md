@@ -53,6 +53,14 @@ The main map starts in **car-up** mode: it rotates smoothly as you drive so the
 car always faces the top of the screen. Press `C` (or tap the `CAR UP` button)
 to switch between car-up and fixed north-up. The minimap stays north-up.
 
+**Home** is at ul. Różana 5, south-east of the town centre: press `H` while driving
+to respawn there on Różana street facing the house. The house itself is modelled
+from satellite imagery — a terracotta-roofed south wing with two roof windows,
+a taller two-storey north wing, a dark-roofed west porch, a white flat-roofed
+garage, a red-roofed garden pavilion and a dark shed, plus the paved yard,
+service lane, fence, south hedge and garden trees. A small amber house marks
+it on the minimap and a `Home · Różana 5` label appears when zoomed in.
+
 Press `V` (or tap the `TOP VIEW` button) to switch to **first-person view** —
 a driver's-eye perspective camera at bonnet height, rendered on the same real
 footprints: perspective-projected streets, lit facades with windows and doors,
@@ -68,6 +76,7 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `A` `D` / `←` `→` | Steer |
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
+| `H` | Respawn at home — ul. Różana 5 |
 | `C` | Map orientation: car-up / north-up |
 | `V` | Toggle first-person view (FPV) / top-down map |
 | `-` / `+` | Zoom the map out (down to the whole town) / in |

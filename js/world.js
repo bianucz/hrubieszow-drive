@@ -317,6 +317,8 @@
     const id = buildings.length;
     // Deterministic colour class from footprint size + position.
     const boxArea = (maxX - minX) * (maxY - minY);
+    // The home at ul. Różana 5 is rebuilt as a detailed multi-wing model below.
+    if (minX > 309.0 && maxX < 321.0 && minY > 792.0 && maxY < 806.0 && boxArea > 70) continue;
     const b = {
       flat, pts, minX, minY, maxX, maxY,
       height: heightsRaw[bi] ? heightsRaw[bi] / S : 6,
@@ -336,6 +338,107 @@
       }
     }
   }
+
+  // ── Home at ul. Różana 5 — realistic model from satellite imagery ────────
+  // The real house is a cluster of joined wings: a big terracotta-roofed south
+  // wing with roof windows, a taller two-storey north wing, a dark-roofed west
+  // porch, a white flat-roofed garage, and a red-roofed garden pavilion plus a
+  // dark shed in the east garden. The plot has a paved yard, fence and trees.
+  const rpoly = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const homeParts = [
+    {
+      key: 'south', poly: rpoly(309.9, 798.0, 321.3, 806.5), height: 3.15, kind: 0,
+      style: {
+        wall: '#d9c8a6', roof: '#a54a33', roofH: 3.55, ridge: 'x',
+        skylights: [[313.6, 804.35], [317.3, 804.35]], chimneys: [[319.2, 802.25]],
+      },
+    },
+    {
+      key: 'north', poly: rpoly(310.2, 789.0, 321.6, 798.0), height: 5.5, kind: 0,
+      style: { wall: '#ddceb0', roof: '#b25a3f', roofH: 3.0, ridge: 'x', chimneys: [[313.4, 793.5]] },
+    },
+    {
+      key: 'porch', poly: rpoly(306.9, 793.4, 310.2, 798.2), height: 2.65, kind: 0,
+      style: { wall: '#c7b696', roof: '#3d4952', roofH: 1.65, ridge: 'y' },
+    },
+    {
+      key: 'garage', poly: rpoly(321.3, 792.8, 324.6, 797.4), height: 2.8, kind: 2,
+      style: { wall: '#e7e2d7', roof: '#c2c5bf', flat: true },
+    },
+    {
+      key: 'pavilion', poly: rpoly(324.9, 792.7, 330.3, 797.0), height: 2.45, kind: 0,
+      style: { wall: '#dbcdb3', roof: '#a94e3a', roofH: 1.9, ridge: 'x' },
+    },
+    {
+      key: 'shed', poly: rpoly(326.0, 797.9, 331.7, 803.3), height: 2.55, kind: 2,
+      style: { wall: '#8e8a80', roof: '#38434e', roofH: 1.5, ridge: 'x' },
+    },
+  ];
+  const home = {
+    name: 'Różana 5',
+    x: 314.6,
+    y: 801.5,
+    plot: rpoly(302.2, 787.6, 332.8, 807.0),
+    lane: rpoly(292.0, 782.0, 296.6, 833.0),
+    yard: rpoly(302.4, 788.6, 310.0, 806.2),
+    conn: rpoly(296.6, 797.3, 302.4, 802.6),
+    fences: [
+      { x1: 302.4, y1: 787.8, x2: 302.4, y2: 796.8, h: 1.65, kind: 'fence' },
+      { x1: 302.4, y1: 802.8, x2: 302.4, y2: 806.8, h: 1.65, kind: 'fence' },
+      { x1: 302.4, y1: 806.8, x2: 332.6, y2: 806.8, h: 1.95, kind: 'hedge' },
+      { x1: 332.6, y1: 787.8, x2: 332.6, y2: 806.8, h: 1.65, kind: 'fence' },
+      { x1: 302.4, y1: 787.8, x2: 332.6, y2: 787.8, h: 1.65, kind: 'fence' },
+    ],
+    trees: [
+      { x: 335.6, y: 794.2, r: 3.2, h: 9.0 },
+      { x: 335.8, y: 802.6, r: 3.7, h: 10.0 },
+      { x: 333.8, y: 806.0, r: 2.6, h: 7.2 },
+      { x: 336.6, y: 788.0, r: 3.1, h: 8.6 },
+      { x: 328.2, y: 786.0, r: 3.3, h: 8.4 },
+      { x: 318.6, y: 785.6, r: 3.0, h: 8.0 },
+      { x: 310.4, y: 786.2, r: 2.7, h: 7.4 },
+      { x: 324.4, y: 801.2, r: 1.7, h: 4.2 },
+      { x: 329.4, y: 800.0, r: 1.5, h: 3.8 },
+      { x: 307.2, y: 788.9, r: 1.6, h: 4.0 },
+    ],
+  };
+  for (const part of homeParts) {
+    const poly = part.poly;
+    const pts = new Float32Array(poly.length * 2);
+    const flat = new Array(poly.length * 2);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < poly.length; i++) {
+      const x = poly[i][0], y = poly[i][1];
+      pts[i * 2] = x; pts[i * 2 + 1] = y;
+      flat[i * 2] = x * S; flat[i * 2 + 1] = y * S;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const id = buildings.length;
+    const b = {
+      flat, pts, minX, minY, maxX, maxY,
+      height: part.height, kind: part.kind,
+      large: false, tone: 0, custom: 'home', style: part.style,
+    };
+    buildings.push(b);
+    const cx1 = Math.floor((minX - bgX0) / BCELL), cx2 = Math.floor((maxX - bgX0) / BCELL);
+    const cy1 = Math.floor((minY - bgY0) / BCELL), cy2 = Math.floor((maxY - bgY0) / BCELL);
+    for (let cy = cy1; cy <= cy2; cy++) {
+      if (cy < 0 || cy >= brows) continue;
+      for (let cx = cx1; cx <= cx2; cx++) {
+        if (cx < 0 || cx >= bcols) continue;
+        const idx = cy * bcols + cx;
+        (bGrid[idx] || (bGrid[idx] = [])).push(id);
+      }
+    }
+  }
+  // Respawn on Różana directly opposite the house, facing the home.
+  const homeNear = nearestRoad(home.x, home.y, 80);
+  home.spawn = homeNear
+    ? { x: homeNear.qx, y: homeNear.qy, h: Math.atan2(home.y - homeNear.qy, home.x - homeNear.qx), road: homeNear.name }
+    : { x: 284.9, y: 801.3, h: 0.0, road: 'Różana' };
 
   function pointInPoly(pts, x, y) {
     let inside = false;
@@ -378,7 +481,7 @@
     roads, segments, nodeX, nodeY,
     buildings, hitsBuilding,
     places, startPoint, startInfo,
-    nearestRoad, findRoute,
+    home, nearestRoad, findRoute,
     // raw map layers for the renderer
     areasRaw: D.areas,
     watersRaw: D.waters,

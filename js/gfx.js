@@ -166,23 +166,26 @@
         }
         const rl = Math.hypot(ridgeX, ridgeY) || 1;
         ridgeX /= rl; ridgeY /= rl;
+        const style = b.style || null;
+        if (style && style.ridge === 'x') { ridgeX = 1; ridgeY = 0; }
+        else if (style && style.ridge === 'y') { ridgeX = 0; ridgeY = 1; }
         const h1 = hash01(idx * 12.9898 + b.minX * 0.13 + b.minY * 0.17);
         const h2 = hash01(idx * 4.1414 + b.maxX * 0.07);
         const kind = clamp(b.kind || 0, 0, BUILDING_PALETTES.length - 1);
         const pal = BUILDING_PALETTES[kind];
-        const wallC = pal.walls[(idx * 5 + b.tone * 3) % pal.walls.length];
-        const roofC = pal.roofs[Math.floor(h2 * pal.roofs.length) % pal.roofs.length];
+        const wallC = style && style.wall ? style.wall : pal.walls[(idx * 5 + b.tone * 3) % pal.walls.length];
+        const roofC = style && style.roof ? style.roof : pal.roofs[Math.floor(h2 * pal.roofs.length) % pal.roofs.length];
         const area = Math.abs(area2) / 2;
         const verts = vcount / 2;
         const boxFill = area / Math.max(1, (b.maxX - b.minX) * (b.maxY - b.minY));
         const simpleFootprint = verts <= 8 && boxFill > 0.5;
-        const pitched = !simpleFootprint ? false
+        const pitched = style ? !style.flat : (!simpleFootprint ? false
           : kind === 5 ? true
           : kind === 0 ? h1 > 0.06
           : kind === 1 ? (b.height < 10.5 && area < 460 && h1 > 0.42)
           : kind === 2 ? h1 > 0.5
           : kind === 3 ? (area < 260 && h1 > 0.66)
-          : false;
+          : false);
         // Gable-roof geometry for the first-person renderer.
         let roofGeo = null;
         if (pitched) {
@@ -198,7 +201,8 @@
             if (perp > pMax) pMax = perp;
           }
           const width = pMax - pMin;
-          const roofH = kind === 5 ? clamp(width * 0.46, 2.0, 5.2) : clamp(width * 0.34, 0.9, 3.3);
+          const roofH = style && style.roofH ? style.roofH
+            : kind === 5 ? clamp(width * 0.46, 2.0, 5.2) : clamp(width * 0.34, 0.9, 3.3);
           const sideP = [], sideN = [];
           for (let i = 0; i < vcount; i += 2) {
             const x = pts[i], y = pts[i + 1];
@@ -217,6 +221,8 @@
             sideP: sideP.map((p) => [p[1], p[2]]),
             sideN: sideN.map((p) => [p[1], p[2]]),
             px, py,
+            halfW: width / 2,
+            pCenter: (pMin + pMax) / 2,
           };
         }
         return {
@@ -232,6 +238,7 @@
           ridgeX, ridgeY, roofGeo,
           wallShade: 0.9 + h1 * 0.18,
           litProb: 0.24 + h1 * 0.2,
+          style, custom: b.custom || null,
           h1, h2,
         };
       });
@@ -265,6 +272,25 @@
         name, kind, x: ix / W.S, y: iy / W.S,
         rank: kindRank[kind] ?? 0, color: kindColor[kind] || '#c9d7d1',
       }));
+      if (W.home) {
+        this.buildingLabels.push({
+          name: 'Home · Różana 5', kind: 'home', x: W.home.x, y: W.home.y - 4.2,
+          rank: 1, color: '#ffd166',
+        });
+      }
+      // Home garden props, sorted together with buildings in the FPV painter pass.
+      this.homeProps = [];
+      if (W.home) {
+        for (const t of W.home.trees) {
+          this.homeProps.push({ prop: 'tree', cx: t.x, cy: t.y, radius: t.r + 1.5, tree: t });
+        }
+        for (const f of W.home.fences) {
+          this.homeProps.push({
+            prop: 'fence', cx: (f.x1 + f.x2) / 2, cy: (f.y1 + f.y2) / 2,
+            radius: Math.hypot(f.x2 - f.x1, f.y2 - f.y1) / 2 + 0.8, seg: f,
+          });
+        }
+      }
       this._vis = [];
     }
 
@@ -331,7 +357,9 @@
       this.drawRails(ctx, visible);
       this.drawWaterways(ctx, visible);
       this.drawRoads(ctx, visible);
+      this.drawHomeGround(ctx, view);
       this.drawBuildings(ctx, visible, rot, zoom);
+      this.drawHomeTrees(ctx, view, zoom);
       this.drawLabels(ctx, view, zoom, rot);
       this.drawRefs(ctx, view, zoom, rot);
       ctx.restore();
@@ -610,6 +638,32 @@
       }
       ctx.restore();
 
+      // ── Home plot ground (lawn, service lane, paved yard) ────────────────
+      if (W.home && Math.hypot(camX - W.home.x, camY - W.home.y) < 340) {
+        const fillHomePoly = (poly, color) => {
+          const flat = new Float32Array(poly.length * 2);
+          for (let i = 0; i < poly.length; i++) { flat[i * 2] = poly[i][0]; flat[i * 2 + 1] = poly[i][1]; }
+          const sp = clipGroundPoly(flat, flat.length);
+          if (sp.length >= 3) { ctx.fillStyle = color; fillScreenPoly(sp); }
+        };
+        const drawHomeStroke = (x1, y1, x2, y2) => {
+          const sp = clipGroundPoly(new Float32Array([x1, y1, x2, y2]), 4);
+          if (sp.length !== 2) return;
+          ctx.beginPath();
+          ctx.moveTo(sxs(sp[0][0], sp[0][1]), sys(0, sp[0][1]));
+          ctx.lineTo(sxs(sp[1][0], sp[1][1]), sys(0, sp[1][1]));
+          ctx.stroke();
+        };
+        fillHomePoly(W.home.plot, '#163128');
+        fillHomePoly(W.home.lane, '#2f3a3c');
+        fillHomePoly(W.home.conn, '#384345');
+        fillHomePoly(W.home.yard, '#3f4a4c');
+        ctx.strokeStyle = 'rgba(8, 16, 18, 0.28)';
+        ctx.lineWidth = 1;
+        for (let gx = 304.2; gx < 309.9; gx += 1.6) drawHomeStroke(gx, 788.8, gx, 806.0);
+        for (let gy = 790.6; gy < 806.0; gy += 1.8) drawHomeStroke(302.6, gy, 309.9, gy);
+      }
+
       // ── Route ribbon ─────────────────────────────────────────────────────
       if (game.route && game.route.length > 1) {
         const rt = game.route;
@@ -642,6 +696,97 @@
       ctx.fillStyle = fog;
       ctx.fillRect(0, horizon - fogTop, w, fogTop + fogH);
 
+      // Project a home fence/hedge segment to a screen quad.
+      const drawFenceSeg = (seg) => {
+        const d1x = seg.x1 - camX, d1y = seg.y1 - camY;
+        const r1 = -d1x * sinH + d1y * cosH, f1 = d1x * cosH + d1y * sinH;
+        const d2x = seg.x2 - camX, d2y = seg.y2 - camY;
+        const r2 = -d2x * sinH + d2y * cosH, f2 = d2x * cosH + d2y * sinH;
+        if (f1 < NEAR && f2 < NEAR) return;
+        let t0 = 0, t1 = 1;
+        if (f1 < NEAR) t0 = (NEAR - f1) / (f2 - f1);
+        else if (f2 < NEAR) t1 = (NEAR - f1) / (f2 - f1);
+        const cr0 = r1 + (r2 - r1) * t0, cf0 = f1 + (f2 - f1) * t0;
+        const cr1 = r1 + (r2 - r1) * t1, cf1 = f1 + (f2 - f1) * t1;
+        if (cf0 <= 0 || cf1 <= 0) return;
+        const x0 = sxs(cr0, cf0), x1 = sxs(cr1, cf1);
+        if ((x0 < -60 && x1 < -60) || (x0 > w + 60 && x1 > w + 60)) return;
+        const h = seg.h;
+        const b0 = sys(0, cf0), b1 = sys(0, cf1);
+        const m0 = sys(h * 0.72, cf0), m1 = sys(h * 0.72, cf1);
+        const t0y = sys(h, cf0), t1y = sys(h, cf1);
+        const fogK = clamp((Math.min(cf0, cf1) - 40) / 180, 0, 0.6);
+        if (seg.kind === 'hedge') {
+          ctx.fillStyle = fogCss(18, 48, 34, fogK);
+          ctx.beginPath();
+          ctx.moveTo(x0, b0); ctx.lineTo(x1, b1); ctx.lineTo(x1, t1y); ctx.lineTo(x0, t0y);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = fogCss(34, 78, 50, fogK);
+          ctx.beginPath();
+          ctx.moveTo(x0, m0); ctx.lineTo(x1, m1); ctx.lineTo(x1, t1y); ctx.lineTo(x0, t0y);
+          ctx.closePath(); ctx.fill();
+        } else {
+          ctx.fillStyle = fogCss(62, 50, 38, fogK);
+          ctx.beginPath();
+          ctx.moveTo(x0, b0); ctx.lineTo(x1, b1); ctx.lineTo(x1, t1y); ctx.lineTo(x0, t0y);
+          ctx.closePath(); ctx.fill();
+          ctx.fillStyle = fogCss(128, 104, 78, fogK);
+          ctx.beginPath();
+          ctx.moveTo(x0, m0); ctx.lineTo(x1, m1); ctx.lineTo(x1, t1y); ctx.lineTo(x0, t0y);
+          ctx.closePath(); ctx.fill();
+          // Vertical slats up close.
+          if (Math.min(cf0, cf1) < 42) {
+            const lenW = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+            const n = Math.max(1, Math.floor(lenW / 0.42));
+            ctx.strokeStyle = 'rgba(8, 14, 14, 0.38)';
+            ctx.lineWidth = Math.max(1, Math.min(3, focal / Math.max(2, Math.min(cf0, cf1)) * 0.025));
+            ctx.beginPath();
+            for (let k = 1; k < n; k++) {
+              const u = k / n;
+              const f = f1 + (f2 - f1) * u, rr2 = r1 + (r2 - r1) * u;
+              if (f < NEAR) continue;
+              const xx = sxs(rr2, f);
+              ctx.moveTo(xx, sys(0, f));
+              ctx.lineTo(xx, sys(h, f));
+            }
+            ctx.stroke();
+          }
+        }
+      };
+
+      // Billboard tree for the home garden (trunk + layered canopy).
+      const drawTreeProp = (t) => {
+        const dx = t.x - camX, dy = t.y - camY;
+        const r = -dx * sinH + dy * cosH, fwd = dx * cosH + dy * sinH;
+        if (fwd < NEAR) return;
+        const pxm = focal / fwd;
+        const baseX = sxs(r, fwd), baseY = sys(0, fwd);
+        const R = Math.max(3, t.r * pxm);
+        if (baseX + R < -40 || baseX - R > w + 40) return;
+        const fogK = clamp((fwd - 35) / 180, 0, 0.62);
+        ctx.strokeStyle = fogCss(54, 42, 33, fogK);
+        ctx.lineWidth = Math.max(1.5, 0.24 * pxm);
+        ctx.beginPath();
+        ctx.moveTo(baseX, baseY);
+        ctx.lineTo(baseX, sys(t.h * 0.46, fwd));
+        ctx.stroke();
+        const cy = sys(t.h * 0.68, fwd);
+        ctx.fillStyle = fogCss(20, 54, 37, fogK);
+        ctx.beginPath();
+        ctx.ellipse(baseX, cy, R, R * 0.94, 0, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = fogCss(30, 76, 50, fogK);
+        ctx.beginPath();
+        ctx.ellipse(baseX - R * 0.22, cy - R * 0.14, R * 0.64, R * 0.58, 0, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.7;
+        ctx.fillStyle = fogCss(46, 102, 64, fogK);
+        ctx.beginPath();
+        ctx.ellipse(baseX - R * 0.4, cy - R * 0.3, R * 0.33, R * 0.29, 0, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      };
+
       // ── Cull + sort buildings (painter's order, far to near) ─────────────
       const visB = this._visFPV || (this._visFPV = []);
       visB.length = 0;
@@ -653,6 +798,14 @@
         if (lat - b.radius > (Math.max(fwd, 0) + b.radius) * tanHalf) continue;
         visB.push(b);
       }
+      for (const p of this.homeProps) {
+        const dx = p.cx - camX, dy = p.cy - camY;
+        const fwd = dx * cosH + dy * sinH;
+        if (fwd + p.radius < NEAR || fwd - p.radius > FPV_RANGE) continue;
+        const lat = Math.abs(-dx * sinH + dy * cosH);
+        if (lat - p.radius > (Math.max(fwd, 0) + p.radius) * tanHalf) continue;
+        visB.push(p);
+      }
       const distOf = (b) => {
         const dx = b.cx - camX, dy = b.cy - camY;
         return dx * dx + dy * dy;
@@ -662,6 +815,21 @@
       // ── Ground shadows ───────────────────────────────────────────────────
       ctx.fillStyle = 'rgba(3, 8, 10, 0.30)';
       for (const b of visB) {
+        if (b.prop === 'fence') continue;
+        if (b.prop === 'tree') {
+          const t = b.tree;
+          const tdx = t.x - camX, tdy = t.y - camY;
+          const tr = -tdx * sinH + tdy * cosH, tf = tdx * cosH + tdy * sinH;
+          if (tf < NEAR) continue;
+          const pxm = focal / tf;
+          ctx.save();
+          ctx.fillStyle = 'rgba(3, 8, 10, 0.30)';
+          ctx.beginPath();
+          ctx.ellipse(sxs(tr, tf), sys(0, tf), t.r * pxm, t.r * 0.46 * pxm, 0, 0, TAU);
+          ctx.fill();
+          ctx.restore();
+          continue;
+        }
         const dx = b.cx - camX, dy = b.cy - camY;
         const fwd = dx * cosH + dy * sinH;
         if (fwd - b.radius > 130) continue;
@@ -672,6 +840,8 @@
 
       // ── Buildings ────────────────────────────────────────────────────────
       for (const b of visB) {
+        if (b.prop === 'tree') { drawTreeProp(b.tree); continue; }
+        if (b.prop === 'fence') { drawFenceSeg(b.seg); continue; }
         const bdx = b.cx - camX, bdy = b.cy - camY;
         const bFwd = bdx * cosH + bdy * sinH;
         const dist = Math.hypot(bdx, bdy);
@@ -679,7 +849,7 @@
         const pts = b.pts, n = b.vcount;
         const wc = b.wallRgb;
         const close = bFwd < 85;
-        const canWin = close && b.kind !== 2 && hgt >= 4.0 && b.area >= 26 && dist < 72;
+        const canWin = close && b.kind !== 2 && (hgt >= 4.0 || b.custom) && b.area >= 26 && dist < 72;
         const roof3D = b.pitched && b.roofGeo && dist < 145;
 
         // Walls.
@@ -841,6 +1011,62 @@
             ctx.moveTo(sxs(rr[0][0], rr[0][1]), sys(rr[0][2], rr[0][1]));
             ctx.lineTo(sxs(rr[1][0], rr[1][1]), sys(rr[1][2], rr[1][1]));
             ctx.stroke();
+          }
+          const st = b.style;
+          if (st) {
+            // Roof windows on the camera-facing slope.
+            if (st.skylights && rg.halfW) {
+              const camPerp = (camX - b.cx) * rg.px + (camY - b.cy) * rg.py;
+              if (camPerp > rg.pCenter) {
+                const ux = rg.py, uy = -rg.px;
+                const zAt = (x, y) => {
+                  const ddx = x - b.cx, ddy = y - b.cy;
+                  const perp = ddx * rg.px + ddy * rg.py;
+                  return zE + rg.roofH * clamp(1 - Math.abs(perp - rg.pCenter) / rg.halfW, 0, 1);
+                };
+                for (const sk of st.skylights) {
+                  const hwU = 0.42, hwP = 0.58;
+                  const c = [[sk[0] - ux * hwU - rg.px * hwP, sk[1] - uy * hwU - rg.py * hwP],
+                    [sk[0] + ux * hwU - rg.px * hwP, sk[1] + uy * hwU - rg.py * hwP],
+                    [sk[0] + ux * hwU + rg.px * hwP, sk[1] + uy * hwU + rg.py * hwP],
+                    [sk[0] - ux * hwU + rg.px * hwP, sk[1] - uy * hwU + rg.py * hwP]];
+                  const q = clipPoly3(c.map(([qx, qy]) => [qx, qy, zAt(qx, qy)]));
+                  if (q.length >= 3) {
+                    ctx.fillStyle = fogCss(196, 212, 212, rFog);
+                    fillScreenPoly(q);
+                    ctx.strokeStyle = 'rgba(10, 18, 20, 0.65)';
+                    ctx.lineWidth = Math.max(1, Math.min(2.5, focal / Math.max(4, bFwd) * 0.04));
+                    ctx.stroke();
+                  }
+                }
+              }
+            }
+            // Chimneys.
+            if (st.chimneys) {
+              for (const ch of st.chimneys) {
+                const half = 0.34, botZ = zR - 0.35, topZ = zR + 1.05;
+                const cs = [[ch[0] - half, ch[1] - half], [ch[0] + half, ch[1] - half],
+                  [ch[0] + half, ch[1] + half], [ch[0] - half, ch[1] + half]];
+                const faces = [[0, 1], [1, 2], [2, 3], [3, 0]];
+                for (const [ia, ib] of faces) {
+                  const ax = cs[ia][0], ay = cs[ia][1], bx = cs[ib][0], by = cs[ib][1];
+                  const edx = bx - ax, edy = by - ay;
+                  const el = Math.hypot(edx, edy) || 1;
+                  const nx = edy / el, ny = -edx / el;
+                  if (nx * (camX - ax) + ny * (camY - ay) <= 0) continue;
+                  const q = clipPoly3([[ax, ay, botZ], [bx, by, botZ], [bx, by, topZ], [ax, ay, topZ]]);
+                  if (q.length < 3) continue;
+                  const sh = clamp(0.72 + (nx * SUN_X + ny * SUN_Y) * 0.3, 0.45, 1.12);
+                  ctx.fillStyle = fogCss(112 * sh, 82 * sh, 66 * sh, rFog);
+                  fillScreenPoly(q);
+                }
+                const top = clipPoly3(cs.map(([qx, qy]) => [qx, qy, topZ]));
+                if (top.length >= 3) {
+                  ctx.fillStyle = fogCss(156, 128, 106, rFog);
+                  fillScreenPoly(top);
+                }
+              }
+            }
           }
         } else {
           const poly = clipGroundPoly(pts, n);
@@ -1288,6 +1514,94 @@
       ctx.restore();
     }
 
+    drawHomeGround(ctx, view) {
+      const home = W.home;
+      if (!home) return;
+      if (home.plot[0][0] > view.x2 || home.plot[2][0] < view.x1 || home.plot[0][1] > view.y2 || home.plot[2][1] < view.y1) return;
+      const fillPoly = (poly, fill, stroke) => {
+        ctx.beginPath();
+        ctx.moveTo(poly[0][0], poly[0][1]);
+        for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+        if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 0.16; ctx.stroke(); }
+      };
+      ctx.save();
+      ctx.lineJoin = 'round';
+      fillPoly(home.plot, '#17342a', 'rgba(6, 16, 16, 0.5)');
+      fillPoly(home.lane, '#333e40', 'rgba(7, 14, 16, 0.55)');
+      fillPoly(home.conn, '#3c4749');
+      fillPoly(home.yard, '#454f51', 'rgba(7, 14, 16, 0.5)');
+      // Paver seams across the yard.
+      ctx.strokeStyle = 'rgba(8, 16, 18, 0.2)';
+      ctx.lineWidth = 0.12;
+      ctx.beginPath();
+      for (let x = 304.2; x < 309.9; x += 1.6) { ctx.moveTo(x, 788.8); ctx.lineTo(x, 806.0); }
+      for (let y = 790.6; y < 806.0; y += 1.8) { ctx.moveTo(302.6, y); ctx.lineTo(309.9, y); }
+      ctx.stroke();
+      // Fences and the south hedge.
+      ctx.lineCap = 'butt';
+      for (const f of home.fences) {
+        if (f.kind === 'hedge') {
+          ctx.strokeStyle = '#163a28';
+          ctx.lineWidth = 1.05;
+          ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+          ctx.strokeStyle = 'rgba(55, 114, 72, 0.55)';
+          ctx.lineWidth = 0.42;
+          ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#5b4a38';
+          ctx.lineWidth = 0.28;
+          ctx.beginPath(); ctx.moveTo(f.x1, f.y1); ctx.lineTo(f.x2, f.y2); ctx.stroke();
+          ctx.fillStyle = '#6d5a44';
+          const len = Math.hypot(f.x2 - f.x1, f.y2 - f.y1);
+          const n = Math.max(1, Math.round(len / 2.2));
+          for (let k = 0; k <= n; k++) {
+            const t = k / n;
+            ctx.beginPath();
+            ctx.arc(f.x1 + (f.x2 - f.x1) * t, f.y1 + (f.y2 - f.y1) * t, 0.22, 0, TAU);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    drawHomeTrees(ctx, view, zoom) {
+      const home = W.home;
+      if (!home) return;
+      if (home.plot[0][0] - 10 > view.x2 || home.plot[2][0] + 10 < view.x1 || home.plot[0][1] - 10 > view.y2 || home.plot[2][1] + 10 < view.y1) return;
+      ctx.save();
+      for (const t of home.trees) {
+        const r = t.r;
+        if (t.x + r < view.x1 || t.x - r > view.x2 || t.y + r < view.y1 || t.y - r > view.y2) continue;
+        ctx.fillStyle = 'rgba(3, 8, 10, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(t.x + r * 0.42, t.y + r * 0.46, r * 1.05, r * 0.8, 0, 0, TAU);
+        ctx.fill();
+        const lift = r * 0.55;
+        ctx.fillStyle = '#163a29';
+        ctx.beginPath();
+        ctx.arc(t.x, t.y - lift * 0.2, r, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#1f4e35';
+        ctx.beginPath();
+        ctx.arc(t.x - r * 0.22, t.y - lift * 0.5, r * 0.68, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(48, 102, 64, 0.75)';
+        ctx.beginPath();
+        ctx.arc(t.x - r * 0.36, t.y - lift * 0.72, r * 0.34, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(5, 12, 12, 0.5)';
+        ctx.lineWidth = Math.max(0.12, 0.3 / zoom);
+        ctx.beginPath();
+        ctx.arc(t.x, t.y - lift * 0.2, r, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     drawBuildings(ctx, visible, rot, zoom) {
       const vis = this._visB || (this._visB = []);
       vis.length = 0;
@@ -1348,7 +1662,7 @@
         const ey = upY * h * EXTRUDE;
         const pts = b.pts, n = b.vcount;
         const wc = b.wallRgb;
-        const canWindows = windows && b.kind !== 2 && h >= 4.2 && b.area >= 32;
+        const canWindows = windows && b.kind !== 2 && (h >= 4.2 || b.custom) && b.area >= 32;
 
         // Visible facade quads (those facing the viewer/bottom of the screen).
         for (let i = 0; i < n; i += 2) {
@@ -1447,6 +1761,20 @@
           ctx.moveTo(b.cx - rx * L, b.cy - ry * L);
           ctx.lineTo(b.cx + rx * L, b.cy + ry * L);
           ctx.stroke();
+          // Roof windows on the hero home.
+          if (b.style && b.style.skylights) {
+            for (const sk of b.style.skylights) {
+              ctx.save();
+              ctx.translate(sk[0], sk[1]);
+              ctx.rotate(Math.atan2(ry, rx));
+              ctx.fillStyle = 'rgba(198, 214, 212, 0.92)';
+              ctx.fillRect(-0.42, -0.6, 0.84, 1.2);
+              ctx.strokeStyle = 'rgba(8, 14, 16, 0.55)';
+              ctx.lineWidth = Math.max(0.06, 0.13 / zoom);
+              ctx.strokeRect(-0.42, -0.6, 0.84, 1.2);
+              ctx.restore();
+            }
+          }
           // Small chimney tucked near the ridge on houses.
           if (b.kind === 0 && b.area > 34) {
             const t = (b.h1 - 0.5) * b.radius * 0.7;

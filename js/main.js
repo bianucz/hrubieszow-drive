@@ -839,6 +839,22 @@
       updateBestUi();
     }
 
+    // ── respawn at home (ul. Różana 5) ─────────────────────────────────────
+    function respawnHome() {
+      if (game.state !== 'playing') return;
+      const home = W.home;
+      const sp = home && home.spawn;
+      if (!sp) return;
+      const car = game.car;
+      car.x = sp.x; car.y = sp.y; car.h = sp.h;
+      car.vx = 0; car.vy = 0; car.steer = 0; car.speed = 0; car.vf = 0;
+      car.offroad = false; car.near = W.nearestRoad(sp.x, sp.y, 16);
+      game.shake = 0; game._skidPrev = null;
+      game.cam.x = car.x; game.cam.y = car.y;
+      sound.click();
+      showToast(`<strong>HOME</strong><span>ul. ${escapeHtml(home.name)} — respawned home</span>`, '', 1600);
+    }
+
     // ── reset car to nearest road ──────────────────────────────────────────
     function resetCar() {
       if (game.state !== 'playing') return;
@@ -1275,6 +1291,7 @@
         return;
       }
       if (e.code === 'KeyR') { if (game.state === 'playing') resetCar(); return; }
+      if (e.code === 'KeyH') { if (game.state === 'playing') respawnHome(); return; }
       if (e.code === 'Enter') {
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
@@ -1342,7 +1359,7 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, zoom: () => zoomMult, view: () => viewMode };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, respawnHome, zoom: () => zoomMult, view: () => viewMode };
     updateSoundButton();
     updateCamButton();
     updateViewButton();
