@@ -24,6 +24,8 @@
         <span class="ctrl"><kbd>E</kbd> Biscuit the dog</span>
         <span class="ctrl"><kbd>T</kbd> music track</span>
         <span class="ctrl"><kbd>Y</kbd> weather</span>
+        <span class="ctrl"><kbd>F</kbd> on foot &amp; shoot</span>
+        <span class="ctrl"><kbd>1</kbd>–<kbd>4</kbd> weapons</span>
         <span class="ctrl"><kbd>C</kbd> map orientation</span>
         <span class="ctrl"><kbd>V</kbd> first-person view</span>
         <span class="ctrl"><kbd>-</kbd><kbd>+</kbd> zoom</span>
@@ -46,7 +48,16 @@
     overBestShift: 'BEST SHIFT', overBestPursuit: 'BEST PURSUIT',
     overNewBestShift: 'NEW BEST SHIFT', overNewBestPursuit: 'NEW BEST PURSUIT',
     musicLabel: 'MUSIC', homeLabel: 'HOME', setHomeBtn: 'SET HOME HERE', langLabel: 'LANGUAGE',
-    track0: 'Maple Town', track1: 'Dusk Ride', track2: 'Pixel Dash', track3: 'Nocturne', trackOff: 'Off',
+    track0: 'Maple Town', track1: 'Dusk Ride', track2: 'Pixel Dash', track3: 'Nocturne',
+    track4: 'Waltz in A minor', track5: 'Prelude', track6: 'Mazurka', trackOff: 'Off',
+    track0Kind: 'MapleStory-style town loop', track0Info: 'Original · composer & synth: Hrubieszów Drive Studio · 112 BPM · cozy town chiptune loop like MapleStory',
+    track1Kind: 'mellow dusk loop', track1Info: 'Original · Hrubieszów Drive Studio · 92 BPM · soft lo-fi evening loop in A minor',
+    track2Kind: 'bright chiptune', track2Info: 'Original · Hrubieszów Drive Studio · 132 BPM · upbeat arcade chiptune in G major',
+    track3Kind: 'Chopin-style piano', track3Info: 'Original composition · Hrubieszów Drive Studio · 80 BPM · solo piano nocturne in F major, inspired by Chopin',
+    track4Kind: 'Chopin-style waltz', track4Info: 'Original composition · Hrubieszów Drive Studio · 96 BPM · 3/4 piano waltz in A minor, inspired by Chopin',
+    track5Kind: 'impressionist prelude', track5Info: 'Original composition · Hrubieszów Drive Studio · 72 BPM · rippling solo piano prelude, inspired by Chopin and Satie',
+    track6Kind: 'Polish mazurka', track6Info: 'Original composition · Hrubieszów Drive Studio · 108 BPM · 3/4 Polish folk mazurka for solo piano, inspired by Chopin',
+    trackOffInfo: 'Music off — engine, city and weather ambience only',
     langSwitch: 'Polski',
     soundOn: 'SOUND ON', soundMuted: 'MUTED',
     titleSoundOn: 'Mute (M)', titleSoundOff: 'Unmute (M)',
@@ -107,7 +118,15 @@
     trackToast: 'MUSIC · {name}',
     toastLangSet: 'LANGUAGE · {name}',
     toastSetHomeOff: 'HOME SET',
-    weatherTitle: 'WEATHER', weatherRain: 'Rain settling in', weatherClear: 'Skies clearing',
+    weatherTitle: 'WEATHER', weatherRain: 'Rain settling in', weatherClear: 'Skies clearing', weatherSnow: 'Snow settling in',
+    humanBtn: 'FOOT', titleHumanOn: 'Go on foot (F)', titleHumanOff: 'Back in the car (F)',
+    gearFoot: 'FOOT', onFoot: 'On foot · Hrubieszów',
+    wpnPistol: 'Pistol', wpnRifle: 'Rifle', wpnMg: 'Machine gun', wpnRpg: 'RPG', wpnSelected: 'WEAPON · {name}',
+    weaponHint: 'Click / Space fires · 1–4 or wheel switches · F back in the car',
+    touchFire: 'FIRE',
+    toastFootTitle: 'ON FOOT', toastFootSub: 'WASD moves, mouse aims, click / Space fires — F to get back in the car',
+    toastCarTitle: 'BACK IN THE CAR', toastCarSub: 'Press F to step out on foot',
+    camFoot: 'On-foot camera',
     bootError: 'Could not start Hrubieszów Drive: {err}',
   };
 
@@ -131,6 +150,8 @@
         <span class="ctrl"><kbd>E</kbd> Biscuit pies</span>
         <span class="ctrl"><kbd>T</kbd> utwór muzyczny</span>
         <span class="ctrl"><kbd>Y</kbd> pogoda</span>
+        <span class="ctrl"><kbd>F</kbd> pieszo i strzelanie</span>
+        <span class="ctrl"><kbd>1</kbd>–<kbd>4</kbd> broń</span>
         <span class="ctrl"><kbd>C</kbd> orientacja mapy</span>
         <span class="ctrl"><kbd>V</kbd> widok pierwszej osoby</span>
         <span class="ctrl"><kbd>-</kbd><kbd>+</kbd> zoom</span>
@@ -153,7 +174,16 @@
     overBestShift: 'NAJLEPSZA ZMIANA', overBestPursuit: 'NAJLEPSZY POŚCIG',
     overNewBestShift: 'NOWY REKORD ZMIANY', overNewBestPursuit: 'NOWY REKORD POŚCIGU',
     musicLabel: 'MUZYKA', homeLabel: 'DOM', setHomeBtn: 'USTAW TU DOM', langLabel: 'JĘZYK',
-    track0: 'Miasteczko Maple', track1: 'Zmierzch', track2: 'Pixelowy pęd', track3: 'Nokturn', trackOff: 'Wyłączona',
+    track0: 'Miasteczko Maple', track1: 'Zmierzch', track2: 'Pixelowy pęd', track3: 'Nokturn',
+    track4: 'Walc a-moll', track5: 'Preludium', track6: 'Mazurek', trackOff: 'Wyłączona',
+    track0Kind: 'miejski motyw à la MapleStory', track0Info: 'Utwór oryginalny · kompozycja i synteza: Hrubieszów Drive Studio · 112 BPM · ciepła miejska pętla chiptune w stylu MapleStory',
+    track1Kind: 'zmierzchowy lo-fi', track1Info: 'Utwór oryginalny · Hrubieszów Drive Studio · 92 BPM · miękka wieczorna pętla lo-fi w a-moll',
+    track2Kind: 'wesoły chiptune', track2Info: 'Utwór oryginalny · Hrubieszów Drive Studio · 132 BPM · energiczny chiptune arcade w G-dur',
+    track3Kind: 'pianino à la Chopin', track3Info: 'Kompozycja oryginalna · Hrubieszów Drive Studio · 80 BPM · nokturn fortepianowy w F-dur, inspirowany Chopinem',
+    track4Kind: 'walc à la Chopin', track4Info: 'Kompozycja oryginalna · Hrubieszów Drive Studio · 96 BPM · walc fortepianowy 3/4 w a-moll, inspirowany Chopinem',
+    track5Kind: 'preludium impresjonistyczne', track5Info: 'Kompozycja oryginalna · Hrubieszów Drive Studio · 72 BPM · falujące preludium fortepianowe, inspirowane Chopinem i Satie',
+    track6Kind: 'mazurek polski', track6Info: 'Kompozycja oryginalna · Hrubieszów Drive Studio · 108 BPM · polski mazurek 3/4 na fortepian solo, inspirowany mazurkami Chopina',
+    trackOffInfo: 'Muzyka wyłączona — tylko silnik, miasto i pogoda',
     langSwitch: 'English',
     soundOn: 'DŹWIĘK WŁ.', soundMuted: 'WYCISZONE',
     titleSoundOn: 'Wycisz (M)', titleSoundOff: 'Włącz dźwięk (M)',
@@ -213,7 +243,15 @@
     trackToast: 'MUZYKA · {name}',
     toastLangSet: 'JĘZYK · {name}',
     toastSetHomeOff: 'DOM USTAWIONY',
-    weatherTitle: 'POGODA', weatherRain: 'Zaczyna padać', weatherClear: 'Przejaśnia się',
+    weatherTitle: 'POGODA', weatherRain: 'Zaczyna padać', weatherClear: 'Przejaśnia się', weatherSnow: 'Zaczyna sypać śnieg',
+    humanBtn: 'PIESZO', titleHumanOn: 'Wyjdź na piechotę (F)', titleHumanOff: 'Wróć do auta (F)',
+    gearFoot: 'PIESZO', onFoot: 'Pieszo · Hrubieszów',
+    wpnPistol: 'Pistolet', wpnRifle: 'Karabin', wpnMg: 'Karabin maszynowy', wpnRpg: 'RPG', wpnSelected: 'BROŃ · {name}',
+    weaponHint: 'Klik / Spacja strzela · 1–4 lub kółko zmienia broń · F wraca do auta',
+    touchFire: 'OGIEŃ',
+    toastFootTitle: 'PIESZO', toastFootSub: 'WASD ruch, mysz celuje, klik / Spacja strzela — F wraca do auta',
+    toastCarTitle: 'Z POWROTEM W AUCIE', toastCarSub: 'Naciśnij F, aby wyjść na piechotę',
+    camFoot: 'Kamera piesza',
     bootError: 'Nie udało się uruchomić Hrubieszów Drive: {err}',
   };
 

@@ -34,6 +34,7 @@
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
       btnView: $('btn-view'), viewLabel: $('view-label'),
       btnDog: $('btn-dog'), dogLabel: $('dog-label'),
+      btnHuman: $('btn-human'), humanLabel: $('human-label'),
       homeNow: $('home-now'), btnSetHome: $('btn-set-home'),
       btnLangMenu: $('btn-lang-menu'), btnLangPause: $('btn-lang-pause'),
       btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
@@ -104,6 +105,12 @@
         x: W.startPoint.x + 2.4, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, speed: 0,
         anim: 0, sit: 0, excited: 0, distract: null, nextDistractAt: 6, bubble: '', _bonkAt: -10, _dustAcc: 0,
       },
+      human: {
+        x: W.startPoint.x + 2.4, y: W.startPoint.y + 1.4, h: W.startPoint.heading, aimH: W.startPoint.heading,
+        vx: 0, vy: 0, speed: 0, anim: 0, weapon: 0, cooldown: 0, muzzle: 0, kick: 0,
+      },
+      impacts: [], tracers: [],
+      mouse: { x: 0, y: 0, has: false, movedAt: -10, down: false },
       cam: { x: 0, y: 0, zoom: 2.6, rot: 0 }, view: 'top',
       skids: [], particles: [], bursts: [],
       stats: { distance: 0, topSpeed: 0 },
@@ -111,13 +118,20 @@
       _pass: { road: '', building: '', until: 0 },
       amb: { barkAt: 2.5, carAt: 4, chatAt: 4, hornAt: 12 },
       home: homeState,
-      tod: 0.58, rain: 0, rainTarget: 0, weatherTimer: 22,
+      tod: 0.58, rain: 0, rainTarget: 0, snow: 0, snowTarget: 0, weatherMode: 0, weatherTimer: 22,
     };
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const DOG_MAX = 16.5;
+    const HUMAN_MAX = 6.4;
+    const WEAPONS = [
+      { id: 'pistol', nameKey: 'wpnPistol', cd: 0.24, dmg: 34, spread: 0.025, range: 82, shake: 1.2, sound: 'pistol' },
+      { id: 'rifle', nameKey: 'wpnRifle', cd: 0.42, dmg: 58, spread: 0.012, range: 168, shake: 1.8, sound: 'rifle' },
+      { id: 'mg', nameKey: 'wpnMg', cd: 0.075, dmg: 17, spread: 0.06, range: 112, shake: 1.0, sound: 'mg' },
+      { id: 'rpg', nameKey: 'wpnRpg', cd: 1.15, dmg: 130, spread: 0.01, range: 150, splash: 8.5, shake: 9, sound: 'rpg' },
+    ];
     const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
-    const activeActor = () => (game.actor === 'dog' ? game.dog : game.car);
-    const activeMax = () => (game.actor === 'dog' ? DOG_MAX : C.MAX_SPEED);
+    const activeActor = () => (game.actor === 'human' ? game.human : game.actor === 'dog' ? game.dog : game.car);
+    const activeMax = () => (game.actor === 'human' ? HUMAN_MAX : game.actor === 'dog' ? DOG_MAX : C.MAX_SPEED);
     const txtCache = new WeakMap();
     const setText = (node, val) => { if (txtCache.get(node) !== val) { txtCache.set(node, val); node.textContent = val; } };
     let badgeWidth = 220;
@@ -135,9 +149,14 @@
       const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
       return cur + d * (1 - Math.exp(-lambda * dt));
     };
-    const desiredCamRot = () => (camMode === 'heading' ? -Math.PI / 2 - activeActor().h : 0);
+    const desiredCamRot = () => {
+      if (game.actor === 'human') return viewMode === 'fpv' ? -Math.PI / 2 - game.human.h : 0;
+      return camMode === 'heading' ? -Math.PI / 2 - activeActor().h : 0;
+    };
     const updateCamButton = () => {
-      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? (game.actor === 'dog' ? t('camDog') : t('camCar')) : t('camNorth');
+      if (!el.camLabel) return;
+      if (game.actor === 'human') el.camLabel.textContent = viewMode === 'fpv' ? t('camFoot') : t('camNorth');
+      else el.camLabel.textContent = camMode === 'heading' ? (game.actor === 'dog' ? t('camDog') : t('camCar')) : t('camNorth');
     };
     const updateDogButton = () => {
       const dogOn = game.actor === 'dog';
@@ -148,6 +167,26 @@
         el.btnDog.title = dogOn ? t('titleDogBack') : t('titleDogWalk');
         el.btnDog.setAttribute('aria-label', dogOn ? t('titleDogBack') : t('titleDogWalk'));
       }
+    };
+    const updateActorUi = () => {
+      const humanOn = game.actor === 'human';
+      if (el.app) el.app.classList.toggle('actor-human', humanOn);
+      document.querySelectorAll('.weapon-slot').forEach((b) => {
+        b.classList.toggle('active', Number(b.dataset.w) === game.human.weapon);
+      });
+      const hand = el.touch && el.touch.querySelector('.t-hand');
+      if (hand) hand.textContent = humanOn ? t('touchFire') : t('touchDrift');
+    };
+    const updateHumanButton = () => {
+      const on = game.actor === 'human';
+      if (el.humanLabel) el.humanLabel.textContent = on ? t('carBtn') : t('humanBtn');
+      if (el.btnHuman) {
+        el.btnHuman.classList.toggle('active', on);
+        el.btnHuman.setAttribute('aria-pressed', on ? 'true' : 'false');
+        el.btnHuman.title = on ? t('titleHumanOff') : t('titleHumanOn');
+        el.btnHuman.setAttribute('aria-label', on ? t('titleHumanOff') : t('titleHumanOn'));
+      }
+      updateActorUi();
     };
     const toggleCamera = () => {
       camMode = camMode === 'heading' ? 'north' : 'heading';
@@ -172,8 +211,9 @@
       game.view = viewMode;
       try { localStorage.setItem(C.VIEW_KEY, viewMode); } catch (_) { /* ignore */ }
       updateViewButton();
+      updateCamButton();
       if (game.state !== 'menu') {
-        const camName = game.actor === 'dog' ? t('camDog') : t('camDriver');
+        const camName = game.actor === 'human' ? t('camFoot') : game.actor === 'dog' ? t('camDog') : t('camDriver');
         showToast(viewMode === 'fpv'
           ? t('toastFirstPerson', { cam: camName })
           : t('toastTopDown'), '', 1700);
@@ -279,9 +319,9 @@
     }
 
     function populateMusicSelects() {
-      const opts = [0, 1, 2, 3, -1].map((i) => ({
+      const opts = [0, 1, 2, 3, 4, 5, 6, -1].map((i) => ({
         value: String(i),
-        label: i < 0 ? t('trackOff') : t('track' + i),
+        label: i < 0 ? t('trackOff') : `${t('track' + i)} — ${t('track' + i + 'Kind')}`,
       }));
       document.querySelectorAll('.music-select').forEach((sel) => {
         sel.innerHTML = '';
@@ -292,6 +332,8 @@
         }
         sel.value = String(sound.trackIndex);
       });
+      const info = sound.trackIndex < 0 ? t('trackOffInfo') : t('track' + sound.trackIndex + 'Info');
+      document.querySelectorAll('.music-info').forEach((n) => { n.textContent = info; });
     }
 
     function updateLangButtons() {
@@ -306,6 +348,7 @@
       updateSoundButton();
       updateCamButton();
       updateDogButton();
+      updateHumanButton();
       updateViewButton();
       updateBestUi();
       updateHomeUi();
@@ -906,11 +949,17 @@
     function toggleDog() {
       if (game.state !== 'playing') return;
       const car = game.car, dog = game.dog;
-      if (game.actor === 'car') {
-        car.vx = 0; car.vy = 0; car.speed = 0; car.vf = 0; car.steer = 0;
-        car.braking = false; car.drifting = false; car.offroad = false;
-        const spot = findDogSpot(car.x, car.y, car.h);
-        dog.x = spot.x; dog.y = spot.y; dog.h = car.h;
+      if (game.actor !== 'dog') {
+        const src = activeActor();
+        if (game.actor === 'car') {
+          car.vx = 0; car.vy = 0; car.speed = 0; car.vf = 0; car.steer = 0;
+          car.braking = false; car.drifting = false; car.offroad = false;
+        } else {
+          game.human.vx = 0; game.human.vy = 0; game.human.speed = 0;
+          game.mouse.down = false;
+        }
+        const spot = findDogSpot(src.x, src.y, src.h);
+        dog.x = spot.x; dog.y = spot.y; dog.h = src.h;
         dog.vx = 0; dog.vy = 0; dog.speed = 0; dog.sit = 0; dog.excited = 1;
         dog.distract = null; dog.bubble = ''; dog._dustAcc = 0;
         dog.nextDistractAt = game.time + 5 + Math.random() * 6;
@@ -932,10 +981,301 @@
       game.cam.x = actor.x; game.cam.y = actor.y;
       game.cam.rot = desiredCamRot();
       updateDogButton();
+      updateHumanButton();
       updateCamButton();
     }
 
-    // ── pickup / delivery ──────────────────────────────────────────────────
+    // ── on-foot human, weapons and shooting ────────────────────────────────
+    function selectWeapon(i) {
+      i = clamp(Math.round(i), 0, WEAPONS.length - 1);
+      const changed = game.human.weapon !== i;
+      game.human.weapon = i;
+      if (changed && game.state === 'playing' && game.actor === 'human') {
+        sound.click();
+        showToast(`<strong>${t('wpnSelected', { name: t(WEAPONS[i].nameKey) })}</strong>`, '', 1100);
+      }
+      updateActorUi();
+    }
+
+    function cycleWeapon(dir = 1) {
+      selectWeapon((game.human.weapon + dir + WEAPONS.length) % WEAPONS.length);
+    }
+
+    function toggleHuman() {
+      if (game.state !== 'playing') return;
+      const car = game.car, dog = game.dog, hum = game.human;
+      if (game.actor === 'human') {
+        hum.vx = 0; hum.vy = 0; hum.speed = 0; hum.cooldown = 0; hum.muzzle = 0; hum.kick = 0;
+        game.mouse.down = false;
+        game.actor = 'car';
+        game._lastX = car.x; game._lastY = car.y;
+        sound.click();
+        resetKeys();
+        showToast(`<strong>${t('toastCarTitle')}</strong><span>${t('toastCarSub')}</span>`, '', 1800);
+      } else {
+        const src = activeActor();
+        if (game.actor === 'car') {
+          car.vx = 0; car.vy = 0; car.speed = 0; car.vf = 0; car.steer = 0;
+          car.braking = false; car.drifting = false; car.offroad = false;
+        } else {
+          dog.speed = 0; dog.vx = 0; dog.vy = 0; dog.distract = null; dog.bubble = '';
+        }
+        const spot = findDogSpot(src.x, src.y, src.h);
+        hum.x = spot.x; hum.y = spot.y; hum.h = src.h; hum.aimH = src.h;
+        hum.vx = 0; hum.vy = 0; hum.speed = 0; hum.anim = 0; hum.cooldown = 0; hum.muzzle = 0; hum.kick = 0;
+        game.actor = 'human';
+        game._lastX = hum.x; game._lastY = hum.y;
+        game.mouse.down = false;
+        sound.ensure(); sound.click();
+        showToast(`<strong>${t('toastFootTitle')}</strong><span>${t('toastFootSub')}</span>`, '', 2400);
+      }
+      resetKeys();
+      const actor = activeActor();
+      game.cam.x = actor.x; game.cam.y = actor.y; game.cam.rot = desiredCamRot();
+      updateHumanButton(); updateDogButton(); updateCamButton();
+    }
+
+    function findAutoTarget(x, y, radius) {
+      let best = null, bd = radius;
+      for (const p of city.peds) {
+        if (p.state === 'down') continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < bd) { bd = d; best = { x: p.x, y: p.y }; }
+      }
+      for (const a of animals.list) {
+        if (a.hitDown || (a.alt || 0) > 1.6) continue;
+        const d = Math.hypot(a.x - x, a.y - y);
+        if (d < bd) { bd = d; best = { x: a.x, y: a.y }; }
+      }
+      if (game.suspect) {
+        const d = Math.hypot(game.suspect.x - x, game.suspect.y - y);
+        if (d < bd) { bd = d; best = { x: game.suspect.x, y: game.suspect.y }; }
+      }
+      return best;
+    }
+
+    function updateHumanPhysics(dt) {
+      const h = game.human, k = keys;
+      const fpv = viewMode === 'fpv';
+      if (fpv) {
+        const turn = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+        if (turn) h.h = wrapAngle(h.h + turn * 2.4 * dt);
+        const fwd = (k.gas ? 1 : 0) - (k.brake ? 1 : 0);
+        h.vx = damp(h.vx, Math.cos(h.h) * fwd * 4.8, 14, dt);
+        h.vy = damp(h.vy, Math.sin(h.h) * fwd * 4.8, 14, dt);
+        h.aimH = h.h;
+      } else {
+        const rx = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+        const ry = (k.brake ? 1 : 0) - (k.gas ? 1 : 0);
+        let mx = 0, my = 0;
+        if (rx || ry) { const l = Math.hypot(rx, ry); mx = rx / l; my = ry / l; }
+        h.vx = damp(h.vx, mx * 5.3, 12, dt);
+        h.vy = damp(h.vy, my * 5.3, 12, dt);
+        let aimH = h.aimH;
+        if (game.mouse.has && (game.time - game.mouse.movedAt < 6)) {
+          const camp = game.cam, rot = camp.rot || 0, c = Math.cos(rot), sn = Math.sin(rot);
+          const ux = (game.mouse.x - gfx.w / 2) / camp.zoom, uy = (game.mouse.y - gfx.h / 2) / camp.zoom;
+          const wx = camp.x + ux * c + uy * sn;
+          const wy = camp.y - ux * sn + uy * c;
+          aimH = Math.atan2(wy - h.y, wx - h.x);
+        } else {
+          const autoAim = el.app.classList.contains('is-touch');
+          const target = autoAim ? findAutoTarget(h.x, h.y, 46) : null;
+          if (target && (keys.hand || game.mouse.down)) aimH = Math.atan2(target.y - h.y, target.x - h.x);
+          else if (target && !(rx || ry)) aimH = Math.atan2(target.y - h.y, target.x - h.x);
+          else if (mx || my) aimH = Math.atan2(my, mx);
+        }
+        h.aimH = aimH;
+        h.h = wrapAngle(h.h + wrapAngle(aimH - h.h) * (1 - Math.exp(-14 * dt)));
+      }
+      const nx = h.x + h.vx * dt, ny = h.y + h.vy * dt;
+      let px = nx, py = ny;
+      if (W.hitsBuildingCircle(nx, ny, 0.42)) {
+        if (!W.hitsBuildingCircle(nx, h.y, 0.42)) { px = nx; py = h.y; }
+        else if (!W.hitsBuildingCircle(h.x, ny, 0.42)) { px = h.x; py = ny; }
+        else { px = h.x; py = h.y; }
+        h.vx *= 0.2; h.vy *= 0.2;
+      }
+      const minX = W.bounds.minX + 18, maxX = W.bounds.maxX - 18;
+      const minY = W.bounds.minY + 18, maxY = W.bounds.maxY - 18;
+      h.x = clamp(px, minX, maxX);
+      h.y = clamp(py, minY, maxY);
+      h.speed = Math.hypot(h.vx, h.vy);
+      h.anim += dt * (0.6 + h.speed * 0.7);
+      h.muzzle = Math.max(0, h.muzzle - dt);
+      h.cooldown = Math.max(0, h.cooldown - dt);
+      h.kick = Math.max(0, h.kick - dt * 4.5);
+
+      const moved = Math.hypot(h.x - game._lastX, h.y - game._lastY);
+      if (moved < 6) game.stats.distance += moved;
+      game._lastX = h.x; game._lastY = h.y;
+      const kmh = h.speed * 3.6;
+      if (kmh > game.stats.topSpeed) game.stats.topSpeed = kmh;
+
+      if ((keys.hand || game.mouse.down) && h.cooldown <= 0) fireWeapon();
+    }
+
+    function addImpact(x, y, z, kind) {
+      game.impacts.push({ x, y, z, kind, seed: Math.random() * 1000, t: game.time });
+      if (game.impacts.length > 240) game.impacts.shift();
+    }
+    function addTracer(x1, y1, x2, y2, color, width, life) {
+      game.tracers.push({ x1, y1, x2, y2, color: color || '#ffe6a0', width: width || 0.11, t: game.time, life: life || 0.07 });
+      if (game.tracers.length > 60) game.tracers.shift();
+    }
+    function puff(x, y, color, count, speed = 3.5) {
+      for (let i = 0; i < count; i++) {
+        const a = Math.random() * TAU, v = speed * (0.25 + Math.random() * 0.85);
+        game.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0.25 + Math.random() * 0.4, maxLife: 0.65, size: 0.15 + Math.random() * 0.24, color, alpha: 0.9 });
+      }
+      if (game.particles.length > 280) game.particles.splice(0, game.particles.length - 280);
+    }
+
+    function fireWeapon() {
+      const h = game.human, w = WEAPONS[h.weapon];
+      h.cooldown = w.cd;
+      h.muzzle = 0.085;
+      h.kick = Math.min(1, (h.kick || 0) + (w.id === 'rpg' ? 1 : 0.32));
+      game.shake = Math.max(game.shake, w.shake);
+      sound.gunshot(w.sound);
+      const base = viewMode === 'fpv' ? h.h : h.aimH;
+      const ang = base + (Math.random() - 0.5) * 2 * w.spread;
+      const ox = h.x + Math.cos(ang) * 0.55, oy = h.y + Math.sin(ang) * 0.55;
+      if (w.id === 'rpg') fireRPG(ox, oy, ang, w);
+      else fireBullet(ox, oy, ang, w);
+    }
+
+    function fireBullet(ox, oy, ang, w) {
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const step = 0.9;
+      let hit = null;
+      for (let t = 1.3; t < w.range; t += step) {
+        const x = ox + dx * t, y = oy + dy * t;
+        if (x < W.bounds.minX + 12 || x > W.bounds.maxX - 12 || y < W.bounds.minY + 12 || y > W.bounds.maxY - 12) {
+          hit = { x, y, z: 0.1, type: 'ground' }; break;
+        }
+        if (W.hitsBuildingCircle(x, y, 0.09)) {
+          hit = { x, y, z: 1.0 + Math.random() * 0.9, type: 'building' }; break;
+        }
+        let found = false;
+        for (const p of city.peds) {
+          if (p.state === 'down') continue;
+          if (Math.hypot(p.x - x, p.y - y) < 0.66) { hit = { x, y, z: 1.05, type: 'ped', ref: p }; found = true; break; }
+        }
+        if (found) break;
+        for (const a of animals.list) {
+          if (a.hitDown || (a.alt || 0) > 1.6) continue;
+          const rr = a.species === 'dog' ? 0.7 : a.species === 'cat' ? 0.62 : 0.44;
+          if (Math.hypot(a.x - x, a.y - y) < rr) { hit = { x, y, z: a.species === 'dog' ? 0.85 : 0.4, type: 'animal', ref: a }; found = true; break; }
+        }
+        if (found) break;
+        if (game.suspect && Math.hypot(game.suspect.x - x, game.suspect.y - y) < 2.2) {
+          hit = { x, y, z: 0.95, type: 'suspect' }; break;
+        }
+        for (const c of city.cars) {
+          if (!c.route) continue;
+          if (Math.hypot(c.x - x, c.y - y) < 1.6) { hit = { x, y, z: 0.8, type: 'ambcar', ref: c }; found = true; break; }
+        }
+        if (found) break;
+      }
+      if (!hit) hit = { x: ox + dx * w.range, y: oy + dy * w.range, z: 0.05, type: 'none' };
+      addTracer(ox, oy, hit.x, hit.y, '#ffe6a0', 0.095, 0.07);
+      applyShotHit(hit, ang, w);
+    }
+
+    function applyShotHit(hit, ang, w) {
+      if (hit.type === 'building') {
+        addImpact(hit.x, hit.y, hit.z, 'bullet');
+        spawnSparks(hit.x, hit.y, 5, '#d8c8aa', 5);
+        puff(hit.x, hit.y, '#c9b89a', 4, 3);
+        city.panic(hit.x, hit.y, 24);
+        animals.panicNear(hit.x, hit.y, 26);
+      } else if (hit.type === 'ground' || hit.type === 'none') {
+        addImpact(hit.x, hit.y, 0.02, 'ground');
+        puff(hit.x, hit.y, '#b7a37d', 4, 3);
+      } else if (hit.type === 'ped' && hit.ref) {
+        const p = hit.ref;
+        p.state = 'down'; p.downT = 0; p.panicT = 0; p.speed = 0; p.tx = null;
+        puff(hit.x, hit.y, '#a83228', 7, 3.4);
+        puff(hit.x, hit.y, '#d8c8aa', 4, 2.6);
+        city.panic(hit.x, hit.y, 30);
+        animals.panicNear(hit.x, hit.y, 32);
+      } else if (hit.type === 'animal' && hit.ref) {
+        const a = hit.ref;
+        a.hitDown = game.time + 9;
+        a.scared = 0; a.speed = 0;
+        const col = a.species === 'pigeon' ? '#ece8e0' : a.species === 'butterfly' ? '#e8c15a' : '#b07a48';
+        puff(hit.x, hit.y, col, 7, 3.2);
+        animals.panicNear(hit.x, hit.y, 28);
+        city.panic(hit.x, hit.y, 20);
+      } else if (hit.type === 'ambcar') {
+        spawnSparks(hit.x, hit.y, 7, '#ffd27a', 8);
+        puff(hit.x, hit.y, '#c8ced0', 3, 2.4);
+        city.panic(hit.x, hit.y, 16);
+      } else if (hit.type === 'suspect' && game.suspect) {
+        const su = game.suspect;
+        su.health = Math.max(0, su.health - w.dmg * 0.45);
+        su.stagger = 0.6; su.speed *= 0.4;
+        spawnSparks(hit.x, hit.y, 7, '#ffd27a', 8);
+        if (su.health <= 0) { endPolice(true); return; }
+        if (game.mode === 'police') el.pursuitFill.style.width = `${(su.health / su.maxHealth * 100).toFixed(1)}%`;
+      }
+      // Near-miss panic for peds around the line of fire.
+      if (hit.type === 'building' || hit.type === 'ground' || hit.type === 'none') {
+        // already panicked above for building
+      }
+    }
+
+    function fireRPG(ox, oy, ang, w) {
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      let hx = ox + dx * w.range, hy = oy + dy * w.range, hz = 0.2;
+      for (let t = 1.4; t < w.range; t += 1.1) {
+        const x = ox + dx * t, y = oy + dy * t;
+        if (x < W.bounds.minX + 12 || x > W.bounds.maxX - 12 || y < W.bounds.minY + 12 || y > W.bounds.maxY - 12) { hx = x; hy = y; hz = 0.15; break; }
+        if (W.hitsBuildingCircle(x, y, 0.12)) { hx = x; hy = y; hz = 1.15 + Math.random() * 0.5; break; }
+        let found = false;
+        for (const p of city.peds) { if (p.state !== 'down' && Math.hypot(p.x - x, p.y - y) < 0.8) { hx = x; hy = y; hz = 1.0; found = true; break; } }
+        if (!found) for (const a of animals.list) { if (!a.hitDown && (a.alt || 0) < 1.6 && Math.hypot(a.x - x, a.y - y) < 0.6) { hx = x; hy = y; hz = 0.4; found = true; break; } }
+        if (!found && game.suspect && Math.hypot(game.suspect.x - x, game.suspect.y - y) < 2.2) { hx = x; hy = y; hz = 1.0; found = true; }
+        if (found) break;
+      }
+      addTracer(ox, oy, hx, hy, '#ffb347', 0.3, 0.12);
+      explodeAt(hx, hy, hz, w);
+    }
+
+    function explodeAt(x, y, z, w) {
+      addImpact(x, y, z, 'rpg');
+      game.shake = Math.max(game.shake, 14);
+      game.bursts.push({ x, y, t: game.time, color: '#ffb347' });
+      sound.explosion();
+      spawnSparks(x, y, 30, '#ffb347', 18);
+      puff(x, y, '#ffe08a', 14, 9);
+      puff(x, y, '#5c6462', 18, 5);
+      puff(x, y, '#b7a37d', 12, 6);
+      const R = w.splash || 8.5;
+      for (const p of city.peds) {
+        if (p.state === 'down') continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d < R) { p.state = 'down'; p.downT = 0; p.panicT = 0; p.speed = 0; p.tx = null; puff(p.x, p.y, '#a83228', 4, 2.4); }
+      }
+      for (const a of animals.list) {
+        if (a.hitDown) continue;
+        if (Math.hypot(a.x - x, a.y - y) < R) { a.hitDown = game.time + 9; a.speed = 0; }
+      }
+      city.panic(x, y, 42);
+      animals.panicNear(x, y, 44);
+      if (game.suspect) {
+        const d = Math.hypot(game.suspect.x - x, game.suspect.y - y);
+        if (d < R + 1.5) {
+          game.suspect.health = Math.max(0, game.suspect.health - 70);
+          game.suspect.stagger = 1.0;
+          if (game.suspect.health <= 0) { endPolice(true); return; }
+          if (game.mode === 'police') el.pursuitFill.style.width = `${(game.suspect.health / game.suspect.maxHealth * 100).toFixed(1)}%`;
+        }
+      }
+    }
+
+    // ── pickup / delivery ──────────────────────────────────────────────────    // ── pickup / delivery ──────────────────────────────────────────────────
     function checkTarget() {
       if (game.mode !== 'shift' || !game.targetPlace) return;
       const p = game.targetPlace;
@@ -1251,6 +1591,20 @@
         showToast(`<strong>${t('toastHomeTitle')}</strong><span>${escapeHtml(t('toastHomeDog', { label: home.label }))}</span>`, '', 1600);
         return;
       }
+      if (game.actor === 'human') {
+        const h = game.human;
+        h.x = home.x; h.y = home.y; h.h = home.h; h.aimH = home.h;
+        if (W.hitsBuildingCircle(h.x, h.y, 0.45)) {
+          const sp = findDogSpot(home.x, home.y, home.h);
+          h.x = sp.x; h.y = sp.y;
+        }
+        h.vx = 0; h.vy = 0; h.speed = 0; h.cooldown = 0; h.muzzle = 0;
+        game._lastX = h.x; game._lastY = h.y;
+        game.cam.x = h.x; game.cam.y = h.y;
+        sound.click();
+        showToast(`<strong>${t('toastHomeTitle')}</strong><span>${escapeHtml(t('toastHomeCar', { label: home.label }))}</span>`, '', 1600);
+        return;
+      }
       const car = game.car;
       car.x = home.x; car.y = home.y; car.h = home.h;
       car.vx = 0; car.vy = 0; car.steer = 0; car.speed = 0; car.vf = 0;
@@ -1272,6 +1626,17 @@
         d.nextDistractAt = game.time + 6 + Math.random() * 6;
         game._lastX = d.x; game._lastY = d.y;
         game.cam.x = d.x; game.cam.y = d.y;
+        sound.click();
+        showToast(`<strong>${t('toastBackBumperTitle')}</strong><span>${t('toastBackBumperSub')}</span>`, '', 1500);
+        return;
+      }
+      if (game.actor === 'human') {
+        const h = game.human, car = game.car;
+        const spot = findDogSpot(car.x, car.y, car.h);
+        h.x = spot.x; h.y = spot.y; h.h = car.h; h.aimH = car.h;
+        h.vx = 0; h.vy = 0; h.speed = 0; h.cooldown = 0;
+        game._lastX = h.x; game._lastY = h.y;
+        game.cam.x = h.x; game.cam.y = h.y;
         sound.click();
         showToast(`<strong>${t('toastBackBumperTitle')}</strong><span>${t('toastBackBumperSub')}</span>`, '', 1500);
         return;
@@ -1307,18 +1672,24 @@
     function updateHudLive() {
       const actor = activeActor();
       const dogOn = game.actor === 'dog';
+      const humanOn = game.actor === 'human';
       const kmh = Math.round((actor.speed || 0) * 3.6);
       setText(el.speed, String(kmh));
       let gear = 'N';
-      if (dogOn) gear = HD.i18n.lang === 'pl' ? 'PIES' : 'DOG';
+      if (humanOn) gear = HD.i18n.lang === 'pl' ? 'PIESZO' : 'FOOT';
+      else if (dogOn) gear = HD.i18n.lang === 'pl' ? 'PIES' : 'DOG';
       else if (actor.vf < -0.4) gear = 'R';
       else if (kmh > 2) gear = String(Math.min(5, Math.floor(kmh / 24) + 1));
       setText(el.gear, gear);
       el.gear.classList.toggle('dog', dogOn);
+      el.gear.classList.toggle('human', humanOn);
       el.speedFill.style.width = `${(clamp((actor.speed || 0) / activeMax(), 0, 1) * 100).toFixed(0)}%`;
 
       let street;
-      if (dogOn) {
+      if (humanOn) {
+        const near = W.nearestRoad(actor.x, actor.y, 1);
+        street = near && near.d <= 16 ? roadDisplayName(near.name) : t('onFoot');
+      } else if (dogOn) {
         const near = W.nearestRoad(actor.x, actor.y, 1);
         const onStreet = near && near.d <= C.ROAD_WIDTHS[near.cls] / 2 + 1.2;
         street = actor.distract
@@ -1331,7 +1702,7 @@
       setText(el.street, street);
       setText(el.odo, t('odoFmt', { km: (game.stats.distance / 1000).toFixed(1) }));
 
-      const warn = !dogOn && !!actor.offroad;
+      const warn = game.actor === 'car' && !!actor.offroad;
       if (warn !== game._offroadShown) {
         game._offroadShown = warn;
         el.offroad.classList.toggle('show', warn);
@@ -1439,25 +1810,35 @@
       }
     }
 
+    function weatherSubtitle() {
+      return game.weatherMode === 1 ? t('weatherRain') : game.weatherMode === 2 ? t('weatherSnow') : t('weatherClear');
+    }
+
+    function applyWeatherMode(mode) {
+      game.weatherMode = ((Math.round(mode) % 3) + 3) % 3;
+      game.rainTarget = game.weatherMode === 1 ? 1 : 0;
+      game.snowTarget = game.weatherMode === 2 ? 1 : 0;
+      game.weatherTimer = game.weatherMode === 0 ? 36 + Math.random() * 20 : 27 + Math.random() * 14;
+    }
+
     function updateEnvironment(dt) {
       game.tod = (game.tod + dt / 300) % 1;
       game.weatherTimer -= dt;
       if (game.weatherTimer <= 0) {
-        game.rainTarget = game.rainTarget ? 0 : 1;
-        game.weatherTimer = game.rainTarget ? 26 + Math.random() * 12 : 42 + Math.random() * 22;
+        applyWeatherMode(game.weatherMode + 1);
         if (game.state === 'playing') {
-          showToast(`<strong>${t('weatherTitle')}</strong><span>${game.rainTarget ? t('weatherRain') : t('weatherClear')}</span>`, '', 1800);
+          showToast(`<strong>${t('weatherTitle')}</strong><span>${weatherSubtitle()}</span>`, '', 1800);
         }
       }
       game.rain = damp(game.rain, game.rainTarget, 0.55, dt);
+      game.snow = damp(game.snow, game.snowTarget, 0.55, dt);
     }
 
     function toggleWeather() {
-      game.rainTarget = game.rainTarget ? 0 : 1;
-      game.weatherTimer = game.rainTarget ? 26 + Math.random() * 12 : 42 + Math.random() * 22;
+      applyWeatherMode(game.weatherMode + 1);
       sound.click();
       if (game.state === 'playing') {
-        showToast(`<strong>${t('weatherTitle')}</strong><span>${game.rainTarget ? t('weatherRain') : t('weatherClear')}</span>`, '', 1800);
+        showToast(`<strong>${t('weatherTitle')}</strong><span>${weatherSubtitle()}</span>`, '', 1800);
       }
     }
 
@@ -1591,7 +1972,9 @@
       game.suspect = null; game.ramHits = 0;
       game.actor = 'car';
       game.dog.distract = null; game.dog.bubble = '';
+      game.mouse.down = false;
       updateDogButton();
+      updateHumanButton();
       updateCamButton();
       el.targetBadge.classList.remove('police', 'carry', 'pickup');
       resetKeys();
@@ -1641,7 +2024,12 @@
       dog.x = dspot.x; dog.y = dspot.y; dog.h = sp.heading; dog.vx = 0; dog.vy = 0; dog.speed = 0;
       dog.sit = 0; dog.excited = 0; dog.distract = null; dog.bubble = ''; dog._dustAcc = 0;
       dog.nextDistractAt = game.time + 6 + Math.random() * 6;
+      const hum = game.human;
+      hum.x = dspot.x; hum.y = dspot.y; hum.h = sp.heading; hum.aimH = sp.heading;
+      hum.vx = 0; hum.vy = 0; hum.speed = 0; hum.anim = 0; hum.cooldown = 0; hum.muzzle = 0; hum.kick = 0;
+      game.impacts = []; game.tracers = []; game.mouse.down = false;
       updateDogButton();
+      updateHumanButton();
       updateCamButton();
       game.phase = mode === 'shift' ? 'pickup' : null;
       game.target = null; game.targetPlace = null; game.route = null; game.routeDist = 0; game.legDist = 0;
@@ -1656,7 +2044,8 @@
       game._pass = { road: '', building: '', until: 0 };
       if (el.passing) el.passing.classList.remove('show');
       game.amb = { barkAt: 2 + Math.random() * 2, carAt: 3 + Math.random() * 4, chatAt: 3 + Math.random() * 3, hornAt: 12 + Math.random() * 12 };
-      game.tod = 0.58; game.rain = 0; game.rainTarget = 0; game.weatherTimer = 22;
+      game.tod = 0.58; game.rain = 0; game.rainTarget = 0; game.snow = 0; game.snowTarget = 0; game.weatherMode = 0; game.weatherTimer = 22;
+      game.mouse.has = false; game.mouse.movedAt = -10;
       city.time = game.time;
 
       el.offroad.classList.remove('show');
@@ -1771,7 +2160,9 @@
     // ── per-frame simulation ───────────────────────────────────────────────
     function updatePlaying(dt) {
       if (game.actor === 'dog') updateDogPhysics(dt);
+      else if (game.actor === 'human') updateHumanPhysics(dt);
       else updateCarPhysics(dt);
+      if (game.tracers.length) game.tracers = game.tracers.filter((tr) => game.time - tr.t < tr.life);
 
       if (game.mode === 'shift') {
         game.timeLeft -= dt;
@@ -1819,7 +2210,7 @@
       updateAmbientSound(dt);
       updateBadge();
 
-      if (game.actor === 'dog') {
+      if (game.actor !== 'car') {
         sound.silence();
       } else {
         const car = game.car;
@@ -1873,6 +2264,7 @@
         if (game.state === 'playing') {
           keys[k] = true;
           if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+          if (k === 'hand' && game.actor === 'human' && game.human.cooldown <= 0) fireWeapon();
         }
         return;
       }
@@ -1904,6 +2296,11 @@
       if (e.code === 'KeyB') { if (game.state === 'playing' || game.state === 'paused') setHomeHere(); return; }
       if (e.code === 'KeyT') { if (game.state === 'playing' || game.state === 'paused') cycleMusic(); return; }
       if (e.code === 'KeyY') { if (game.state === 'playing') toggleWeather(); return; }
+      if (e.code === 'KeyF') { if (game.state === 'playing') toggleHuman(); return; }
+      if (/^(Digit|Numpad)[1-4]$/.test(e.code)) {
+        if (game.state === 'playing') selectWeapon(Number(e.code.slice(-1)) - 1);
+        return;
+      }
       if (e.code === 'Enter') {
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
@@ -1917,7 +2314,36 @@
       if (k) keys[k] = false;
     });
 
+    // Mouse aim + fire while on foot.
+    const gameCanvas = gfx.canvas;
+    const mousePos = (e) => {
+      const r = gameCanvas.getBoundingClientRect();
+      game.mouse.x = e.clientX - r.left;
+      game.mouse.y = e.clientY - r.top;
+      game.mouse.has = true;
+      game.mouse.movedAt = game.time;
+    };
+    gameCanvas.addEventListener('mousemove', mousePos);
+    gameCanvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      if (game.state === 'playing' && game.actor === 'human') {
+        e.preventDefault();
+        mousePos(e);
+        game.mouse.down = true;
+        if (game.human.cooldown <= 0) fireWeapon();
+      }
+    });
+    window.addEventListener('mouseup', () => { game.mouse.down = false; });
+    gameCanvas.addEventListener('wheel', (e) => {
+      if (game.state === 'playing' && game.actor === 'human') {
+        e.preventDefault();
+        cycleWeapon(e.deltaY > 0 ? 1 : -1);
+      }
+    }, { passive: false });
+    gameCanvas.addEventListener('contextmenu', (e) => { if (game.state === 'playing' && game.actor === 'human') e.preventDefault(); });
+
     window.addEventListener('blur', () => {
+      game.mouse.down = false;
       if (game.state === 'playing') pauseGame();
       else resetKeys();
     });
@@ -1963,6 +2389,14 @@
     bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
     if (el.btnView) bindClick(el.btnView, () => { toggleView(); el.btnView.blur(); });
     if (el.btnDog) bindClick(el.btnDog, () => { toggleDog(); el.btnDog.blur(); });
+    if (el.btnHuman) bindClick(el.btnHuman, () => { toggleHuman(); el.btnHuman.blur(); });
+    document.querySelectorAll('.weapon-slot').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        btn.blur();
+        if (game.state === 'playing') selectWeapon(Number(btn.dataset.w));
+      });
+    });
     bindClick(el.btnPause, () => { togglePause(); el.btnPause.blur(); });
     bindClick(el.btnResume, () => resumeGame());
     bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : game.mode === 'police' ? 'police' : 'shift'));
@@ -1977,7 +2411,7 @@
     });
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, setHomeHere, setMusicTrack, cycleMusic, toggleWeather, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city, gfx };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, toggleHuman, selectWeapon, cycleWeapon, fireWeapon, respawnHome, setHomeHere, setMusicTrack, cycleMusic, toggleWeather, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city, gfx, WEAPONS };
     HD.i18n.onChange = applyLanguage;
     populateMusicSelects();
     updateLangButtons();
@@ -1986,6 +2420,7 @@
     updateCamButton();
     updateViewButton();
     updateDogButton();
+    updateHumanButton();
     showMenu();
     measureUi();
     requestAnimationFrame(frame);

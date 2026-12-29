@@ -66,6 +66,7 @@
           <button id="btn-view" class="hud-btn" type="button" title="First-person view (V)" data-i18n-title="titleView" aria-label="Toggle first-person view" aria-pressed="false"><span id="view-label">TOP VIEW</span></button>
           <button id="btn-cam" class="hud-btn" type="button" title="Map orientation (C)" data-i18n-title="titleCam" aria-label="Toggle map orientation"><span id="cam-label">CAR UP</span></button>
           <button id="btn-dog" class="hud-btn" type="button" title="Take Biscuit for a walk (E)" aria-label="Take Biscuit for a walk" aria-pressed="false"><span id="dog-label">DOG</span></button>
+          <button id="btn-human" class="hud-btn" type="button" title="Go on foot (F)" aria-label="Go on foot" aria-pressed="false"><span id="human-label">FOOT</span></button>
           <button id="btn-sound" class="hud-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound"><span class="dot" aria-hidden="true"></span><span id="sound-label">SOUND ON</span></button>
           <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)" data-i18n-title="titlePause" aria-label="Pause"><span class="pause-glyph" aria-hidden="true"></span><span data-i18n="pauseBtn">PAUSE</span></button>
         </div>
@@ -106,6 +107,16 @@
       <span><kbd>V</kbd> FPV VIEW</span>
       <span><kbd>-</kbd><kbd>+</kbd> ZOOM · <kbd>0</kbd> RESET</span>
       <span><kbd>P</kbd> PAUSE</span>
+    </div>
+
+    <div id="weapon-hud" class="weapon-hud" aria-label="Weapons">
+      <div class="weapon-slots">
+        <button class="weapon-slot active" data-w="0" type="button"><span class="w-num">1</span><span class="w-name" data-i18n="wpnPistol">Pistol</span></button>
+        <button class="weapon-slot" data-w="1" type="button"><span class="w-num">2</span><span class="w-name" data-i18n="wpnRifle">Rifle</span></button>
+        <button class="weapon-slot" data-w="2" type="button"><span class="w-num">3</span><span class="w-name" data-i18n="wpnMg">Machine gun</span></button>
+        <button class="weapon-slot" data-w="3" type="button"><span class="w-num">4</span><span class="w-name" data-i18n="wpnRpg">RPG</span></button>
+      </div>
+      <div class="weapon-hint" data-i18n="weaponHint">Click / Space fires · 1–4 or wheel switches · F back in the car</div>
     </div>
 
     <div id="target-badge" class="target-badge pickup" aria-hidden="true">
@@ -163,6 +174,7 @@
         </label>
         <button id="btn-lang-menu" class="btn-mini lang-toggle" type="button" aria-label="Language">Polski</button>
       </div>
+      <div class="music-info" id="music-info-menu"></div>
       <div class="menu-credit menu-credit-inline" data-i18n-html="menuCredit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
     </div>
 
@@ -219,6 +231,7 @@
           <span class="setting-label" data-i18n="langLabel">LANGUAGE</span>
           <button id="btn-lang-pause" class="btn-mini lang-toggle" type="button" aria-label="Language">Polski</button>
         </div>
+        <div class="music-info" id="music-info-pause"></div>
       </div>
     </div>
   </section>

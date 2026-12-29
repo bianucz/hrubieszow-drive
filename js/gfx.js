@@ -64,7 +64,8 @@
     const dd = Math.min(Math.abs(tod - 0.5), Math.abs(tod - 0.5 + 1), Math.abs(tod - 0.5 - 1));
     const dusk = clamp(1 - dd / 0.16, 0, 1);
     const rain = clamp((game && game.rain) || 0, 0, 1);
-    return { tod, light, night, dusk, rain };
+    const snow = clamp((game && game.snow) || 0, 0, 1);
+    return { tod, light, night, dusk, rain, snow };
   }
   const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
   const css3 = (c, a = 1) => a >= 1 ? `rgb(${Math.round(clamp(c[0], 0, 255))},${Math.round(clamp(c[1], 0, 255))},${Math.round(clamp(c[2], 0, 255))})` : `rgba(${Math.round(clamp(c[0], 0, 255))},${Math.round(clamp(c[1], 0, 255))},${Math.round(clamp(c[2], 0, 255))},${a})`;
@@ -368,12 +369,13 @@
     screenPoint(x, y, game) {
       if (game.view !== 'fpv' || game.state === 'menu') return this.worldToScreen(x, y, game.cam);
       const { w, h } = this;
-      const dogMode = game.actor === 'dog' && !!game.dog;
-      const actor = dogMode ? game.dog : game.car;
+      const humanOn = game.actor === 'human' && !!game.human;
+      const dogMode = !humanOn && game.actor === 'dog' && !!game.dog;
+      const actor = humanOn ? game.human : dogMode ? game.dog : game.car;
       const focal = Math.max(w * 0.56, h * 0.62);
       const horizon = h * 0.44;
-      const eye = dogMode ? 0.42 : FPV_EYE;
-      const near = dogMode ? 0.55 : FPV_NEAR;
+      const eye = humanOn ? 1.68 : dogMode ? 0.42 : FPV_EYE;
+      const near = humanOn ? FPV_NEAR : dogMode ? 0.55 : FPV_NEAR;
       const cosH = Math.cos(actor.h), sinH = Math.sin(actor.h);
       const dx = x - actor.x, dy = y - actor.y;
       const r = -dx * sinH + dy * cosH;
@@ -441,8 +443,9 @@
         if (game.suspect) this.drawHeadlights(ctx, game.suspect);
         if (game.route && game.route.length > 1) this.drawRoute(ctx, game, time);
         this.drawParticles(ctx, game);
-        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
+        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot, view);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
+        this.drawImpactsTop(ctx, game, rot);
         this.drawHomePin(ctx, game);
         if (game.mode === 'shift' && game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
         if (game.suspect) {
@@ -451,23 +454,29 @@
         }
         this.drawCar(ctx, game.car, game.mode === 'police' ? 'police' : 'courier', time);
         if (HD.animals) HD.animals.drawPlayer(ctx, game, time, zoom, rot);
+        this.drawTracersTop(ctx, game);
         ctx.restore();
       } else if (game.state === 'menu') {
         applyWorld();
         this.drawLampsTop(ctx, game, view, env);
-        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
+        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot, view);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
+        this.drawImpactsTop(ctx, game, rot);
         ctx.restore();
       }
-      // Screen-space rain / drifting weather wisps over everything on the canvas.
+      // Screen-space rain / snow / drifting weather wisps over everything on the canvas.
       this.drawWeatherTop(ctx, game, time, w, h, env);
+      if (game.state === 'playing' && game.actor === 'human' && game.view !== 'fpv') {
+        this.drawCrosshair(ctx, game, false);
+      }
     }
 
     renderFPV(game) {
       const ctx = this.ctx;
       const { w, h, dpr } = this;
-      const dogMode = game.actor === 'dog' && !!game.dog;
-      const car = dogMode ? game.dog : game.car, time = game.time;
+      const humanMode = game.actor === 'human' && !!game.human;
+      const dogMode = !humanMode && game.actor === 'dog' && !!game.dog;
+      const car = humanMode ? game.human : dogMode ? game.dog : game.car, time = game.time;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalAlpha = 1;
       ctx.lineJoin = 'round';
@@ -482,16 +491,16 @@
       const focal = Math.max(w * 0.56, h * 0.62);
       const cx = w / 2 + shakeX;
       const horizon = h * 0.44 + shakeY;
-      const EYE = dogMode ? 0.42 : FPV_EYE;
+      const EYE = humanMode ? 1.68 : dogMode ? 0.42 : FPV_EYE;
       const NEAR = dogMode
         ? clamp((focal * EYE / (h - horizon)) * 0.85, 0.28, 0.9)
         : Math.min(1.9, Math.max(1.0, (focal * EYE / (h - horizon)) * 0.85));
       const tanHalf = (w / 2 + 80) / focal;
       const env = envState(game);
-      const { light, night, dusk, rain } = env;
+      const { light, night, dusk, rain, snow } = env;
       const sxs = (r, fwd) => cx + (r / fwd) * focal;
       const sys = (z, fwd) => horizon + ((EYE - z) / fwd) * focal;
-      const hzCol = mix3(mix3([58, 74, 78], [168, 190, 204], light * 0.85), [96, 110, 118], rain * 0.7);
+      const hzCol = mix3(mix3(mix3([58, 74, 78], [168, 190, 204], light * 0.85), [96, 110, 118], rain * 0.7), [198, 212, 222], snow * 0.72);
       const HAZE_R = hzCol[0], HAZE_G = hzCol[1], HAZE_B = hzCol[2];
       const fogCss = (r, g, b, k) => `rgb(${Math.round(r + (HAZE_R - r) * k)},${Math.round(g + (HAZE_G - g) * k)},${Math.round(b + (HAZE_B - b) * k)})`;
       const proj = { sxs, sys, focal, horizon, w, h, NEAR, fogCss };
@@ -501,9 +510,11 @@
       const skyDay = [[30, 84, 136], [66, 124, 170], [146, 188, 214], [226, 228, 214]];
       const skyDusk = [[4, 16, 26], [11, 33, 48], [38, 59, 67], [140, 92, 59]];
       const skyRain = [[48, 60, 70], [66, 80, 92], [92, 106, 116], [126, 136, 140]];
+      const skySnow = [[62, 76, 88], [92, 108, 122], [138, 154, 166], [192, 202, 210]];
       let skyCols = skyNight.map((c, i) => mix3(c, skyDay[i], light * 0.92));
       skyCols = skyCols.map((c, i) => mix3(c, skyDusk[i], dusk * (i >= 2 ? 0.85 : 0.5)));
       skyCols = skyCols.map((c, i) => mix3(c, skyRain[i], rain * 0.78));
+      skyCols = skyCols.map((c, i) => mix3(c, skySnow[i], snow * 0.82));
       const sky = ctx.createLinearGradient(0, 0, 0, horizon + 30);
       sky.addColorStop(0, css3(skyCols[0]));
       sky.addColorStop(0.4, css3(skyCols[1]));
@@ -512,7 +523,7 @@
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, horizon + 30);
       // Stars and moon fade in with night / hide in rain.
-      const starA = clamp(night * 1.28 - 0.16, 0, 1) * (1 - rain * 0.88);
+      const starA = clamp(night * 1.28 - 0.16, 0, 1) * (1 - rain * 0.88) * (1 - snow * 0.92);
       if (starA > 0.02) {
         ctx.fillStyle = '#dcecec';
         for (let i = 0; i < 58; i++) {
@@ -523,8 +534,8 @@
           ctx.fillRect(sxp, syp, sz, sz);
         }
         ctx.globalAlpha = 1;
-        if (night > 0.45 && rain < 0.55) {
-          const ma = clamp((night - 0.4) * 2.2, 0, 1) * (1 - rain * 0.6);
+        if (night > 0.45 && rain < 0.55 && snow < 0.5) {
+          const ma = clamp((night - 0.4) * 2.2, 0, 1) * (1 - rain * 0.6) * (1 - snow * 0.7);
           const mx = w * 0.78, my = horizon * 0.28;
           const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 90);
           mg.addColorStop(0, `rgba(220, 232, 240, ${0.16 * ma})`);
@@ -538,7 +549,7 @@
         }
       }
       // Distant skyline silhouette along the horizon.
-      const skylineCol = mix3(mix3([10, 26, 33], [118, 148, 166], light * 0.55), [62, 74, 82], rain * 0.55);
+      const skylineCol = mix3(mix3(mix3([10, 26, 33], [118, 148, 166], light * 0.55), [62, 74, 82], rain * 0.55), [104, 118, 130], snow * 0.6);
       ctx.fillStyle = css3(skylineCol);
       ctx.beginPath();
       ctx.moveTo(0, horizon + 2);
@@ -563,9 +574,12 @@
       }
 
       // ── Ground ───────────────────────────────────────────────────────────
-      const gTop = mix3(mix3([20, 38, 40], [60, 86, 78], light * 0.8), [44, 58, 64], rain * 0.55);
-      const gMid = mix3(mix3([17, 31, 34], [48, 72, 66], light * 0.8), [36, 50, 56], rain * 0.55);
-      const gBot = mix3(mix3([13, 26, 29], [38, 60, 56], light * 0.8), [28, 42, 48], rain * 0.55);
+      let gTop = mix3(mix3([20, 38, 40], [60, 86, 78], light * 0.8), [44, 58, 64], rain * 0.55);
+      let gMid = mix3(mix3([17, 31, 34], [48, 72, 66], light * 0.8), [36, 50, 56], rain * 0.55);
+      let gBot = mix3(mix3([13, 26, 29], [38, 60, 56], light * 0.8), [28, 42, 48], rain * 0.55);
+      gTop = mix3(gTop, [182, 198, 210], snow * 0.34);
+      gMid = mix3(gMid, [162, 180, 194], snow * 0.3);
+      gBot = mix3(gBot, [140, 160, 176], snow * 0.26);
       const groundGrad = ctx.createLinearGradient(0, horizon, 0, h);
       groundGrad.addColorStop(0, css3(gTop));
       groundGrad.addColorStop(0.35, css3(gMid));
@@ -925,6 +939,7 @@
       }
       if (HD.animals) {
         for (const a of HD.animals.list) {
+          if (a.hitDown) continue;
           const dx = a.x - camX, dy = a.y - camY;
           const fwd = dx * cosH + dy * sinH;
           if (fwd + 1.4 < NEAR || fwd - 1.4 > 130) continue;
@@ -1248,6 +1263,9 @@
         }
       }
 
+      // ── Bullet holes / craters on buildings and ground ───────────────────
+      this.drawImpactsFPV(ctx, game, { sxs, sys, focal, camX, camY, cosH, sinH, NEAR, w });
+
       // ── Time-of-day / weather grade ──────────────────────────────────────
       const sceneTint = clamp(night * 0.2 + rain * 0.06, 0, 0.34);
       if (sceneTint > 0.01) {
@@ -1256,6 +1274,10 @@
       }
       if (dusk > 0.05 && rain < 0.7) {
         ctx.fillStyle = `rgba(255, 136, 70, ${dusk * 0.035 * (1 - rain)})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (snow > 0.02) {
+        ctx.fillStyle = `rgba(206, 222, 236, ${snow * 0.09})`;
         ctx.fillRect(0, 0, w, h);
       }
 
@@ -1407,9 +1429,15 @@
         }
       }
 
-      // ── Street lamps and rain in perspective ─────────────────────────────
+      // ── Street lamps, rain and snow in perspective ───────────────────────
       this.drawLampsFPV(ctx, game, env, { camX, camY, cosH, sinH, focal, cx, horizon, EYE, w, h, tanHalf, NEAR, time });
       if (rain > 0.02) this.drawRainFPV(ctx, w, h, time, env, dogMode);
+      if (snow > 0.02) this.drawSnowFPV(ctx, w, h, time, snow);
+
+      if (humanMode) {
+        this.drawHumanFPV(ctx, game, w, h);
+        return;
+      }
 
       // ── Headlight wash ───────────────────────────────────────────────────
       if (!dogMode) {
@@ -1774,6 +1802,10 @@
         ctx.fillStyle = `rgba(100, 130, 150, ${rain * 0.07})`;
         ctx.fillRect(0, 0, w, h);
       }
+      if ((env.snow || 0) > 0.02) {
+        ctx.fillStyle = `rgba(220, 232, 242, ${env.snow * 0.16})`;
+        ctx.fillRect(0, 0, w, h);
+      }
       // Slow drifting cloud shadows across the town.
       const t = game.time * 0.012;
       const strength = 0.08 + light * 0.05 + rain * 0.06;
@@ -1792,7 +1824,7 @@
 
     drawLampsTop(ctx, game, view, env) {
       if (!this.lamps || !this.lamps.length) return;
-      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.25, 0, 1);
+      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.25 + (env.snow || 0) * 0.22, 0, 1);
       if (lit < 0.04) return;
       if (!this._lampGlow) this._makeGlowSprite();
       const zoomOut = 0.6 + lit * 0.45;
@@ -1845,7 +1877,8 @@
 
     drawWeatherTop(ctx, game, time, w, h, env) {
       const rain = env.rain;
-      const dry = 1 - rain;
+      const snow = env.snow || 0;
+      const dry = (1 - rain) * (1 - snow * 0.85);
       if (dry > 0.2) {
         ctx.save();
         for (let i = 0; i < 16; i++) {
@@ -1858,6 +1891,24 @@
           ctx.ellipse(x, y, sz, sz * 0.55, hash01(i * 8.1) * 3 + time * 0.7, 0, TAU);
           ctx.fill();
         }
+        ctx.restore();
+      }
+      if (snow > 0.02) {
+        const n = Math.round(110 + snow * 140);
+        ctx.save();
+        for (let i = 0; i < n; i++) {
+          const z = 0.35 + hash01(i * 3.7) * 0.65;
+          const speed = 30 + z * 82;
+          const x = (((hash01(i * 8.3) * 1.25 * w + Math.sin(time * 0.8 + i) * 24 + time * 24 * z) % (w + 80)) + (w + 80)) % (w + 80) - 40;
+          const y = (((hash01(i * 2.9) * 1.25 * h + time * speed) % (h + 60)) + (h + 60)) % (h + 60) - 30;
+          const r = 0.9 + z * 2.4;
+          ctx.fillStyle = `rgba(238, 246, 255, ${(0.34 + z * 0.5) * snow})`;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, TAU);
+          ctx.fill();
+        }
+        ctx.fillStyle = `rgba(204, 224, 240, ${snow * 0.05})`;
+        ctx.fillRect(0, 0, w, h);
         ctx.restore();
       }
       if (rain < 0.02) return;
@@ -1891,7 +1942,7 @@
 
     drawLampsFPV(ctx, game, env, p) {
       if (!this.lamps || !this.lamps.length) return;
-      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.28, 0, 1);
+      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.28 + (env.snow || 0) * 0.24, 0, 1);
       if (lit < 0.04) return;
       if (!this._lampGlow) this._makeGlowSprite();
       const { camX, camY, cosH, sinH, focal, cx, horizon, EYE, w, h, tanHalf, NEAR, time } = p;
@@ -1971,6 +2022,248 @@
           ctx.fillRect(0, 0, w, h);
         }
       }
+      ctx.restore();
+    }
+
+    drawImpactsTop(ctx, game, rot) {
+      const imp = game.impacts;
+      if (!imp || !imp.length) return;
+      const upX = -Math.sin(rot || 0), upY = -Math.cos(rot || 0);
+      ctx.save();
+      for (const im of imp) {
+        const ox = im.x + upX * im.z * EXTRUDE;
+        const oy = im.y + upY * im.z * EXTRUDE;
+        const seed = im.seed || 1;
+        if (im.kind === 'rpg') {
+          const R = 1.35;
+          const g = ctx.createRadialGradient(ox, oy, 0, ox, oy, R * 2.2);
+          g.addColorStop(0, 'rgba(8, 8, 8, 0.92)');
+          g.addColorStop(0.45, 'rgba(24, 19, 15, 0.72)');
+          g.addColorStop(1, 'rgba(10, 10, 10, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(ox, oy, R * 2.2, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#0a0c0d';
+          ctx.strokeStyle = 'rgba(190, 160, 120, 0.35)';
+          ctx.lineWidth = 0.08;
+          ctx.beginPath();
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * TAU, rr = R * (0.62 + hash01(seed + k * 1.7) * 0.55);
+            const px = ox + Math.cos(a) * rr, py = oy + Math.sin(a) * rr * 0.9;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = 'rgba(10, 12, 12, 0.7)';
+          ctx.lineWidth = 0.07;
+          ctx.beginPath();
+          for (let k = 0; k < 9; k++) {
+            const a = hash01(seed * 3.1 + k * 4.3) * TAU;
+            const r0 = R * 1.1, r1 = R * (1.6 + hash01(seed + k) * 1.6);
+            ctx.moveTo(ox + Math.cos(a) * r0, oy + Math.sin(a) * r0);
+            ctx.lineTo(ox + Math.cos(a + 0.15) * r1, oy + Math.sin(a + 0.15) * r1);
+          }
+          ctx.stroke();
+        } else {
+          const R = im.kind === 'bullet' ? 0.42 : 0.22;
+          ctx.fillStyle = im.kind === 'bullet' ? 'rgba(6, 8, 9, 0.95)' : 'rgba(12, 16, 16, 0.55)';
+          ctx.beginPath();
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * TAU + seed;
+            const rr = R * (0.7 + hash01(seed + k * 2.7) * 0.65);
+            const px = ox + Math.cos(a) * rr, py = oy + Math.sin(a) * rr;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill();
+          ctx.strokeStyle = 'rgba(214, 202, 178, 0.5)';
+          ctx.lineWidth = 0.08;
+          ctx.beginPath(); ctx.arc(ox, oy, R * 1.1, 0, TAU); ctx.stroke();
+          if (im.kind === 'bullet') {
+            ctx.strokeStyle = 'rgba(8, 10, 11, 0.75)';
+            ctx.lineWidth = 0.06;
+            ctx.beginPath();
+            for (let k = 0; k < 5; k++) {
+              const a = hash01(seed * 1.7 + k * 5.1) * TAU;
+              ctx.moveTo(ox + Math.cos(a) * R * 1.0, oy + Math.sin(a) * R * 1.0);
+              ctx.lineTo(ox + Math.cos(a + 0.18) * R * 2.2, oy + Math.sin(a + 0.18) * R * 2.2);
+            }
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    drawImpactsFPV(ctx, game, p) {
+      const imp = game.impacts;
+      if (!imp || !imp.length) return;
+      const { sxs, sys, focal, camX, camY, cosH, sinH, NEAR, w } = p;
+      ctx.save();
+      for (const im of imp) {
+        const dx = im.x - camX, dy = im.y - camY;
+        const fwd = dx * cosH + dy * sinH;
+        if (fwd < NEAR + 0.3 || fwd > 95) continue;
+        const r = -dx * sinH + dy * cosH;
+        if (Math.abs(r) > fwd * 1.45 + 4) continue;
+        const sx = sxs(r, fwd), sy = sys(im.z, fwd);
+        if (sx < -40 || sx > w + 40) continue;
+        const scale = focal / fwd;
+        const R = clamp((im.kind === 'rpg' ? 1.4 : 0.22) * scale, 1.4, 190);
+        const seed = im.seed || 1;
+        ctx.globalAlpha = clamp(1 - (fwd - 60) / 35, 0.15, 1);
+        ctx.fillStyle = 'rgba(8, 10, 11, 0.88)';
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * TAU + seed;
+          const rr = R * (0.7 + hash01(seed + k * 2.3) * 0.5);
+          const px = sx + Math.cos(a) * rr, py = sy + Math.sin(a) * rr;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(200, 190, 170, 0.45)';
+        ctx.lineWidth = Math.max(1, R * 0.12);
+        ctx.beginPath(); ctx.arc(sx, sy, R * 1.1, 0, TAU); ctx.stroke();
+        if (im.kind !== 'rpg' && R > 2.2) {
+          ctx.strokeStyle = 'rgba(10, 12, 12, 0.7)';
+          ctx.lineWidth = Math.max(0.8, R * 0.09);
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = hash01(seed * 1.7 + k * 5.1) * TAU;
+            ctx.moveTo(sx + Math.cos(a) * R * 1.0, sy + Math.sin(a) * R * 1.0);
+            ctx.lineTo(sx + Math.cos(a + 0.16) * R * 2.1, sy + Math.sin(a + 0.16) * R * 2.1);
+          }
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    drawTracersTop(ctx, game) {
+      const tr = game.tracers;
+      if (!tr || !tr.length) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (const t of tr) {
+        const age = (game.time - t.t) / (t.life || 0.07);
+        if (age < 0 || age > 1) continue;
+        ctx.globalAlpha = (1 - age) * 0.85;
+        ctx.strokeStyle = t.color || '#ffe6a0';
+        ctx.lineWidth = t.width || 0.12;
+        ctx.beginPath();
+        ctx.moveTo(t.x1 + (t.x2 - t.x1) * age * 0.6, t.y1 + (t.y2 - t.y1) * age * 0.6);
+        ctx.lineTo(t.x2, t.y2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    drawCrosshair(ctx, game, fpv) {
+      const w = this.w, h = this.h;
+      const x = fpv ? w / 2 : (game.mouse && game.mouse.has ? game.mouse.x : w / 2);
+      const y = fpv ? h / 2 : (game.mouse && game.mouse.has ? game.mouse.y : h / 2);
+      ctx.save();
+      ctx.translate(Math.round(x) + 0.5, Math.round(y) + 0.5);
+      ctx.strokeStyle = 'rgba(255, 244, 214, 0.95)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const g = 4, l = 10;
+      ctx.moveTo(-l, 0); ctx.lineTo(-g, 0);
+      ctx.moveTo(g, 0); ctx.lineTo(l, 0);
+      ctx.moveTo(0, -l); ctx.lineTo(0, -g);
+      ctx.moveTo(0, g); ctx.lineTo(0, l);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 200, 87, 0.95)';
+      ctx.beginPath(); ctx.arc(0, 0, 1.5, 0, TAU); ctx.fill();
+      ctx.restore();
+    }
+
+    drawSnowFPV(ctx, w, h, time, snow) {
+      const n = Math.round(120 + snow * 150);
+      ctx.save();
+      for (let i = 0; i < n; i++) {
+        const z = 0.2 + hash01(i * 4.3) * 0.8;
+        const speed = 55 + z * 160;
+        const x = (((hash01(i * 7.1) * 1.25 * w + Math.sin(time * 0.7 + i * 1.3) * (14 + z * 22) + time * 30 * z) % (w + 100)) + (w + 100)) % (w + 100) - 50;
+        const y = (((hash01(i * 2.3) * 1.25 * h + time * speed) % (h + 100)) + (h + 100)) % (h + 100) - 50;
+        const r = 0.8 + z * 3.2;
+        ctx.fillStyle = `rgba(240, 247, 255, ${(0.28 + z * 0.55) * snow})`;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+      }
+      ctx.fillStyle = `rgba(205, 224, 238, ${snow * 0.055})`;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+
+    drawHumanFPV(ctx, game, w, h) {
+      const hum = game.human;
+      if (!hum) return;
+      const wIdx = hum.weapon || 0;
+      const kick = Math.min(1, hum.kick || 0);
+      const moving = hum.speed > 0.3 ? 1 : 0;
+      const swayX = Math.sin(hum.anim * 3.2) * (moving ? 9 : 2);
+      const swayY = Math.cos(hum.anim * 6.4) * (moving ? 6 : 2);
+      ctx.save();
+      const bx = w * 0.66 + swayX, by = h * 0.74 + swayY + kick * 16;
+      if (wIdx === 3) {
+        ctx.save();
+        ctx.translate(bx + 10, by + 26);
+        ctx.rotate(-0.42);
+        ctx.fillStyle = '#222c2a';
+        ctx.strokeStyle = 'rgba(6, 10, 10, 0.9)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-40, -22, 340, 40, 14); else ctx.rect(-40, -22, 340, 40);
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#8f5a2d';
+        ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(-40, -22, 60, 40, 12); else ctx.rect(-40, -22, 60, 40); ctx.fill();
+        ctx.fillStyle = '#c4422e';
+        ctx.beginPath(); ctx.moveTo(300, -22); ctx.lineTo(350, -6); ctx.lineTo(300, 18); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      } else {
+        const cfg = [
+          { len: 150, wid: 26, stock: 22, mag: 0 },
+          { len: 300, wid: 20, stock: 74, mag: 0, scope: true },
+          { len: 270, wid: 30, stock: 52, mag: 44 },
+        ][wIdx] || { len: 150, wid: 26, stock: 22, mag: 0 };
+        ctx.save();
+        ctx.translate(bx + 30, by + 36);
+        ctx.rotate(-0.34);
+        ctx.fillStyle = '#1a2226';
+        ctx.strokeStyle = 'rgba(6, 10, 10, 0.95)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-cfg.stock, -cfg.wid * 0.5, cfg.len, cfg.wid, 7); else ctx.rect(-cfg.stock, -cfg.wid * 0.5, cfg.len, cfg.wid);
+        ctx.fill(); ctx.stroke();
+        if (cfg.mag) {
+          ctx.fillStyle = '#232d31';
+          ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(46, cfg.wid * 0.5 - 4, 34, cfg.mag, 5); else ctx.rect(46, cfg.wid * 0.5 - 4, 34, cfg.mag); ctx.fill();
+        }
+        if (cfg.scope) {
+          ctx.fillStyle = '#10171b';
+          ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(10, -cfg.wid * 0.5 - 13, 96, 13, 4); else ctx.rect(10, -cfg.wid * 0.5 - 13, 96, 13); ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(190, 210, 214, 0.25)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(-cfg.stock + 26, -cfg.wid * 0.28); ctx.lineTo(cfg.len + 8, -cfg.wid * 0.28); ctx.stroke();
+        if (hum.muzzle > 0) {
+          const mx = cfg.len + 26;
+          ctx.globalCompositeOperation = 'lighter';
+          const fg = ctx.createRadialGradient(mx, 0, 0, mx, 0, 150);
+          fg.addColorStop(0, 'rgba(255, 246, 200, 0.98)');
+          fg.addColorStop(0.25, 'rgba(255, 196, 92, 0.8)');
+          fg.addColorStop(1, 'rgba(255, 140, 50, 0)');
+          ctx.fillStyle = fg;
+          ctx.beginPath(); ctx.arc(mx, 0, 150, 0, TAU); ctx.fill();
+          ctx.fillStyle = 'rgba(255, 228, 150, 0.95)';
+          ctx.beginPath();
+          for (let k = 0; k < 10; k++) {
+            const a = (k / 10) * TAU, rr = k % 2 === 0 ? 60 : 18;
+            const px = mx + Math.cos(a) * rr, py = Math.sin(a) * rr;
+            if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.closePath(); ctx.fill();
+        }
+        ctx.restore();
+      }
+      this.drawCrosshair(ctx, game, true);
       ctx.restore();
     }
 

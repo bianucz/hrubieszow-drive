@@ -17,7 +17,7 @@
       try {
         const savedTrack = localStorage.getItem(HD.C.MUSIC_KEY);
         if (savedTrack === 'off') this.trackIndex = -1;
-        else if (savedTrack !== null && Number.isFinite(Number(savedTrack))) this.trackIndex = Math.max(-1, Math.min(3, Number(savedTrack)));
+        else if (savedTrack !== null && Number.isFinite(Number(savedTrack))) this.trackIndex = Math.max(-1, Math.min(6, Number(savedTrack)));
       } catch (_) { /* ignore */ }
       try {
         this.muted = localStorage.getItem(HD.C.MUTE_KEY) === '1';
@@ -192,6 +192,30 @@
       this.tone(300, 0.07, 'square', 0.055, 0.11, 185);
     }
     yip() { this.ensure(); this.tone(560, 0.075, 'triangle', 0.06, 0, 780); }
+    gunshot(kind = 'pistol') {
+      this.ensure();
+      if (!this.ready) return;
+      if (kind === 'rpg') {
+        this.noiseBurst(0.55, 0.2, 280, 0.6, 'lowpass');
+        this.tone(96, 0.5, 'sawtooth', 0.1, 0, 40);
+      } else if (kind === 'rifle') {
+        this.noiseBurst(0.11, 0.19, 1500, 1.1, 'bandpass');
+        this.tone(150, 0.09, 'square', 0.075, 0, 60);
+      } else if (kind === 'mg') {
+        this.noiseBurst(0.055, 0.12, 1900, 1.4, 'bandpass');
+        this.tone(190, 0.05, 'square', 0.045, 0, 90);
+      } else {
+        this.noiseBurst(0.085, 0.15, 1700, 1.3, 'bandpass');
+        this.tone(230, 0.07, 'square', 0.055, 0, 90);
+      }
+    }
+    explosion() {
+      this.ensure();
+      if (!this.ready) return;
+      this.noiseBurst(0.9, 0.34, 180, 0.5, 'lowpass');
+      this.noiseBurst(0.4, 0.18, 700, 0.8, 'bandpass');
+      this.tone(70, 0.55, 'sine', 0.24, 0, 28);
+    }
     start() { [440, 554, 660].forEach((f, i) => this.tone(f, 0.13, 'triangle', 0.075, i * 0.07)); }
     pickup() { this.tone(660, 0.1, 'triangle', 0.12, 0); this.tone(990, 0.17, 'triangle', 0.11, 0.085); }
     deliver() { [660, 830, 990, 1320].forEach((f, i) => this.tone(f, 0.17, 'triangle', 0.105, i * 0.075)); }
@@ -217,7 +241,7 @@
     }
 
     setTrack(i) {
-      i = Math.max(-1, Math.min(3, Math.round(Number(i) || 0)));
+      i = Math.max(-1, Math.min(6, Math.round(Number(i) || 0)));
       this.trackIndex = i;
       try { localStorage.setItem(HD.C.MUSIC_KEY, i < 0 ? 'off' : String(i)); } catch (_) { /* ignore */ }
       if (!this.ready || !this.ctx || !this.musicStarted) return i;
@@ -235,7 +259,7 @@
     }
 
     nextTrack() {
-      const order = [0, 1, 2, 3, -1];
+      const order = [0, 1, 2, 3, 4, 5, 6, -1];
       const idx = order.indexOf(this.trackIndex);
       return this.setTrack(order[(idx + 1) % order.length]);
     }
@@ -244,7 +268,115 @@
       if (track === 1) return this._buildDuskScore();
       if (track === 2) return this._buildPixelScore();
       if (track === 3) return this._buildNocturneScore();
+      if (track === 4) return this._buildWaltzScore();
+      if (track === 5) return this._buildPreludeScore();
+      if (track === 6) return this._buildMazurkaScore();
       return this._buildTownScore();
+    }
+
+    // Original Chopin-inspired waltz in A minor (3/4, 96 BPM).
+    _buildWaltzScore() {
+      const BPM = 96;
+      const chords = [
+        { bass: 45, tones: [57, 60, 64] }, { bass: 40, tones: [52, 56, 59] },
+        { bass: 45, tones: [57, 60, 64] }, { bass: 40, tones: [52, 56, 59] },
+        { bass: 45, tones: [57, 60, 64] }, { bass: 50, tones: [57, 62, 65] },
+        { bass: 40, tones: [52, 56, 59] }, { bass: 45, tones: [57, 60, 64] },
+        { bass: 41, tones: [53, 57, 60] }, { bass: 48, tones: [52, 55, 60] },
+        { bass: 43, tones: [50, 55, 59] }, { bass: 45, tones: [57, 60, 64] },
+        { bass: 50, tones: [57, 62, 65] }, { bass: 45, tones: [57, 60, 64] },
+        { bass: 40, tones: [52, 56, 59] }, { bass: 45, tones: [57, 60, 64] },
+      ];
+      const events = [];
+      const add = (midi, beat, dur, vel) => events.push({ inst: 'piano', midi, beat, dur, vel });
+      for (let bar = 0; bar < 16; bar++) {
+        const b0 = bar * 3, ch = chords[bar];
+        add(ch.bass, b0, 0.7, 0.55);
+        add(ch.tones[0], b0 + 1, 0.55, 0.36); add(ch.tones[2], b0 + 1, 0.55, 0.35);
+        add(ch.tones[1], b0 + 2, 0.55, 0.33); add(ch.tones[2], b0 + 2, 0.55, 0.32);
+      }
+      const rh = (beat, midi, dur, vel = 0.78) => add(midi, beat, dur + 0.12, vel);
+      rh(0, 76, 1); rh(1, 81, 1); rh(2, 79, 0.5); rh(2.5, 76, 0.5);
+      rh(3, 74, 1); rh(4, 71, 1); rh(5, 68, 1);
+      rh(6, 76, 1); rh(7, 81, 1); rh(8, 84, 1);
+      rh(9, 83, 1); rh(10, 80, 1); rh(11, 76, 1);
+      rh(12, 81, 1); rh(13, 76, 0.5); rh(13.5, 72, 0.5); rh(14, 69, 1);
+      rh(15, 77, 1); rh(16, 74, 1); rh(17, 69, 1);
+      rh(18, 76, 1); rh(19, 80, 1); rh(20, 83, 1);
+      rh(21, 81, 1.5); rh(22.5, 76, 0.5); rh(23, 69, 1);
+      rh(24, 84, 1); rh(25, 81, 1); rh(26, 77, 1);
+      rh(27, 76, 1); rh(28, 79, 1); rh(29, 84, 1);
+      rh(30, 74, 1); rh(31, 79, 1); rh(32, 83, 1);
+      rh(33, 84, 1); rh(34, 81, 1); rh(35, 76, 1);
+      rh(36, 77, 1); rh(37, 74, 1); rh(38, 81, 1);
+      rh(39, 76, 1); rh(40, 81, 1); rh(41, 72, 1);
+      rh(42, 76, 1); rh(43, 80, 1); rh(44, 83, 1);
+      rh(45, 81, 1); rh(46, 76, 1); rh(47, 69, 1);
+      events.sort((a, b) => a.beat - b.beat || a.midi - b.midi);
+      return { bpm: BPM, beats: 48, events };
+    }
+
+    // Original impressionist prelude — rippling arpeggios and long melody notes (72 BPM).
+    _buildPreludeScore() {
+      const BPM = 72;
+      const chords = [
+        { bass: 41, tones: [53, 57, 60, 64] }, { bass: 38, tones: [50, 53, 57, 60] },
+        { bass: 46, tones: [58, 62, 65, 69] }, { bass: 48, tones: [55, 62, 64, 67] },
+        { bass: 45, tones: [52, 55, 57, 60] }, { bass: 43, tones: [50, 55, 58, 62] },
+        { bass: 46, tones: [58, 62, 65, 69] }, { bass: 48, tones: [55, 60, 65, 67] },
+      ];
+      const events = [];
+      const add = (midi, beat, dur, vel) => events.push({ inst: 'piano', midi, beat, dur, vel });
+      for (let bar = 0; bar < 8; bar++) {
+        const b0 = bar * 4, ch = chords[bar];
+        const ext = [ch.bass, ch.tones[0], ch.tones[1], ch.tones[2], ch.tones[3], ch.tones[2] + 12, ch.tones[3] + 12, ch.tones[2] + 12];
+        const pat = [0, 1, 2, 3, 4, 5, 4, 3, 2, 3, 4, 5, 6, 5, 4, 3];
+        for (let k = 0; k < 16; k++) {
+          const midi = pat[k] < 4 ? (pat[k] === 0 ? ch.bass : ch.tones[pat[k] - 1]) : ext[Math.min(pat[k], ext.length - 1)];
+          add(midi, b0 + k * 0.25, 0.42, 0.22 + (k % 4 === 0 ? 0.14 : 0));
+        }
+      }
+      const rh = (beat, midi, dur, vel = 0.72) => add(midi, beat, dur + 0.2, vel);
+      rh(0, 69, 1.5); rh(1.5, 72, 0.5); rh(2, 76, 2);
+      rh(4, 77, 1.5); rh(5.5, 74, 0.5); rh(6, 69, 2);
+      rh(8, 74, 1.5); rh(9.5, 77, 0.5); rh(10, 81, 2);
+      rh(12, 79, 1.5); rh(13.5, 76, 0.5); rh(14, 74, 2);
+      rh(16, 76, 1.5); rh(17.5, 72, 0.5); rh(18, 69, 2);
+      rh(20, 70, 1.5); rh(21.5, 74, 0.5); rh(22, 79, 2);
+      rh(24, 77, 1.5); rh(25.5, 74, 0.5); rh(26, 70, 2);
+      rh(28, 72, 1.5); rh(29.5, 76, 0.5); rh(30, 79, 1.5); rh(31.5, 76, 0.5);
+      events.sort((a, b) => a.beat - b.beat || a.midi - b.midi);
+      return { bpm: BPM, beats: 32, events };
+    }
+
+    // Original Polish mazurka for solo piano (3/4, 108 BPM) — Chopin/folk-inspired.
+    _buildMazurkaScore() {
+      const BPM = 108;
+      const chords = [
+        { bass: 43, tones: [55, 59, 62] }, { bass: 48, tones: [55, 60, 64] },
+        { bass: 43, tones: [55, 59, 62] }, { bass: 50, tones: [57, 62, 66] },
+        { bass: 40, tones: [55, 59, 64] }, { bass: 48, tones: [55, 60, 64] },
+        { bass: 50, tones: [54, 57, 60] }, { bass: 43, tones: [55, 59, 62] },
+      ];
+      const events = [];
+      const add = (midi, beat, dur, vel) => events.push({ inst: 'piano', midi, beat, dur, vel });
+      for (let bar = 0; bar < 8; bar++) {
+        const b0 = bar * 3, ch = chords[bar];
+        add(ch.bass, b0, 0.7, 0.6);
+        add(ch.tones[0], b0 + 1, 0.45, 0.4); add(ch.tones[2], b0 + 1, 0.45, 0.4);
+        add(ch.tones[0], b0 + 2, 0.45, 0.34); add(ch.tones[1], b0 + 2, 0.45, 0.34);
+      }
+      const rh = (beat, midi, dur, vel = 0.82) => add(midi, beat, dur + 0.08, vel);
+      rh(0, 71, 0.5); rh(0.5, 74, 0.5); rh(1, 79, 1); rh(2, 78, 0.5); rh(2.5, 74, 0.5);
+      rh(3, 76, 0.5); rh(3.5, 79, 0.5); rh(4, 76, 1); rh(5, 74, 0.5); rh(5.5, 72, 0.5);
+      rh(6, 71, 0.5); rh(6.5, 74, 0.5); rh(7, 79, 1); rh(8, 81, 0.5); rh(8.5, 79, 0.5);
+      rh(9, 78, 0.5); rh(9.5, 81, 0.5); rh(10, 74, 1); rh(11, 72, 0.5); rh(11.5, 69, 0.5);
+      rh(12, 79, 0.5); rh(12.5, 76, 0.5); rh(13, 71, 1); rh(14, 74, 0.5); rh(14.5, 76, 0.5);
+      rh(15, 78, 0.5); rh(15.5, 79, 0.5); rh(16, 76, 1); rh(17, 72, 0.5); rh(17.5, 76, 0.5);
+      rh(18, 74, 0.5); rh(18.5, 78, 0.5); rh(19, 81, 1); rh(20, 79, 0.5); rh(20.5, 76, 0.5);
+      rh(21, 74, 0.5); rh(21.5, 71, 0.5); rh(22, 67, 1.5); rh(23.5, 74, 0.5);
+      events.sort((a, b) => a.beat - b.beat || a.midi - b.midi);
+      return { bpm: BPM, beats: 24, events };
     }
 
     // Solo piano nocturne in F major — an original piece inspired by Chopin's

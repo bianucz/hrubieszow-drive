@@ -104,6 +104,7 @@
           bag: Math.random() < 0.28 ? (Math.random() < 0.5 ? '#3a2e24' : '#7a3b34') : null,
           hat: Math.random() < 0.14,
           pauseT: 0,
+          panicT: 0, panicDir: 0, downT: 0,
         };
         this.peds.push(p);
         return p;
@@ -114,7 +115,7 @@
       make(home.spawn.x - 1.2, home.spawn.y + 6.5, { anchor: true, state: 'walk' });
       make(start.x + 3.2, start.y - 4.0, { anchor: true, state: 'walk' });
       make(start.x - 3.4, start.y - 5.2, { anchor: true, state: 'idle' });
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 57; i++) {
         let c = start;
         if (i % 3 === 1 && W.places.length) c = W.places[(i * 7 + 3) % W.places.length];
         else if (i % 3 === 2) c = home;
@@ -177,6 +178,17 @@
       return false;
     }
 
+    panic(x, y, radius) {
+      for (const p of this.peds) {
+        if (p.state === 'down') continue;
+        const d = Math.hypot(p.x - x, p.y - y);
+        if (d >= radius) continue;
+        p.panicT = Math.max(p.panicT || 0, 2.6 + Math.random() * 2.2);
+        p.panicDir = Math.atan2(p.y - y, p.x - x) + (Math.random() - 0.5) * 0.8;
+        p.tx = null; p.state = 'idle'; p.pauseT = 0;
+      }
+    }
+
     nearestPed(x, y) {
       let best = null, bd = Infinity;
       for (const p of this.peds) {
@@ -209,6 +221,26 @@
       for (const p of this.peds) {
         p.phase += dt;
         const dActor = Math.hypot(p.x - rx, p.y - ry);
+        if (p.state === 'down') {
+          p.downT = (p.downT || 0) + dt;
+          p.speed = 0;
+          if (p.downT > 8.5) {
+            if (!p.anchor) {
+              const sp = this._spot(rx, ry, 26, 75, 0.4);
+              if (sp) { p.x = sp.x; p.y = sp.y; p.homeX = sp.x; p.homeY = sp.y; }
+            }
+            p.state = 'idle'; p.stateT = 0.6 + Math.random() * 2; p.downT = 0; p.panicT = 0; p.tx = null; p.pauseT = 0;
+          }
+          continue;
+        }
+        if (p.panicT > 0) {
+          p.panicT -= dt;
+          const want = p.panicDir || Math.atan2(p.y - ry, p.x - rx);
+          p.h = wrap(p.h + clamp(wrap(want - p.h), -1, 1) * 8 * dt);
+          p.speed = damp(p.speed, 3.8, 8, dt);
+          this._movePed(p, p.speed, dt);
+          continue;
+        }
         if (!p.anchor && dActor > 155) {
           const sp = this._spot(rx, ry, 20, 70, 0.4);
           if (sp) {
@@ -303,16 +335,102 @@
     }
 
     // ── top-down drawing (inside the world transform) ──────────────────────
-    drawTop(ctx, game, time, zoom, rot) {
+    drawTop(ctx, game, time, zoom, rot, view) {
+      const inView = (x, y, m) => !view || (x > view.x1 - m && x < view.x2 + m && y > view.y1 - m && y < view.y2 + m);
       // Pedestrians
-      for (const p of this.peds) drawPedTop(ctx, p, time);
+      for (const p of this.peds) if (inView(p.x, p.y, 4)) drawPedTop(ctx, p, time);
       // Ambient cars
-      for (const car of this.cars) if (car.route) drawCarTop(ctx, car, time);
+      for (const car of this.cars) if (car.route && inView(car.x, car.y, 8)) drawCarTop(ctx, car, time);
       // Traffic signals at the two real junctions
       const st = signalStateAt(time);
       for (const g of this.signals) {
-        for (const pole of g.poles) drawSignalTop(ctx, pole, st[pole.group], time, zoom);
+        for (const pole of g.poles) {
+          if (inView(pole.x, pole.y, 6)) drawSignalTop(ctx, pole, st[pole.group], time, zoom);
+        }
       }
+      this.drawHuman(ctx, game, time);
+    }
+
+    drawHuman(ctx, game, time) {
+      if (game.actor !== 'human' || !game.human) return;
+      const h = game.human;
+      const moving = clamp((h.speed || 0) / 3, 0, 1);
+      const ph = h.anim * 9;
+      const bob = Math.sin(ph * 2) * 0.02 * moving;
+      const w = h.weapon || 0;
+      ctx.save();
+      // shadow
+      ctx.save();
+      ctx.translate(h.x + 0.32, h.y + 0.38);
+      ctx.rotate(h.h);
+      ctx.fillStyle = 'rgba(2, 6, 8, 0.44)';
+      ctx.beginPath(); ctx.ellipse(0, 0, 0.42, 0.34, 0, 0, TAU); ctx.fill();
+      ctx.restore();
+      ctx.translate(h.x, h.y + bob);
+      ctx.rotate(h.h);
+      ctx.scale(1.9, 1.9);
+      // legs
+      if (moving > 0.08) {
+        const st = Math.sin(ph) * 0.14 * moving;
+        ctx.fillStyle = '#1e2730';
+        ctx.beginPath(); ctx.ellipse(st, -0.19, 0.12, 0.09, 0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(-st, 0.19, 0.12, 0.09, 0, 0, TAU); ctx.fill();
+      }
+      // backpack
+      ctx.fillStyle = '#3a3126';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(-0.36, -0.22, 0.22, 0.44, 0.07); else ctx.rect(-0.36, -0.22, 0.22, 0.44);
+      ctx.fill();
+      // jacket
+      ctx.fillStyle = '#2f6f5e';
+      ctx.strokeStyle = 'rgba(8, 14, 14, 0.65)';
+      ctx.lineWidth = 0.045;
+      ctx.beginPath(); ctx.ellipse(0, 0, 0.3, 0.39, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.beginPath(); ctx.ellipse(-0.06, 0, 0.17, 0.26, 0, 0, TAU); ctx.fill();
+      // arms forward holding the gun
+      ctx.fillStyle = '#2a6254';
+      ctx.beginPath(); ctx.ellipse(0.16, -0.3, 0.13, 0.09, -0.25, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(0.16, 0.3, 0.13, 0.09, 0.25, 0, TAU); ctx.fill();
+      // hands
+      ctx.fillStyle = '#d6a77f';
+      ctx.beginPath(); ctx.arc(0.27, -0.25, 0.06, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.arc(0.27, 0.25, 0.06, 0, TAU); ctx.fill();
+      // weapon pointing forward
+      const gunLen = w === 3 ? 0.95 : w === 1 ? 0.85 : w === 2 ? 0.7 : 0.36;
+      const gunW = w === 3 ? 0.17 : w === 2 ? 0.16 : 0.11;
+      ctx.fillStyle = '#151b1e';
+      ctx.strokeStyle = 'rgba(180, 196, 196, 0.28)';
+      ctx.lineWidth = 0.03;
+      if (ctx.roundRect) ctx.roundRect(0.2, -gunW * 0.5, gunLen, gunW, 0.04); else ctx.rect(0.2, -gunW * 0.5, gunLen, gunW);
+      ctx.fill(); ctx.stroke();
+      if (w === 2) { ctx.fillStyle = '#20282c'; ctx.fillRect(0.45, 0.06, 0.16, 0.24); }
+      if (w === 1) { ctx.fillStyle = '#3d2a1a'; ctx.fillRect(0.55, -0.035, 0.3, 0.07); }
+      if (w === 3) { ctx.fillStyle = '#26322d'; ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(0.08, -0.16, 1.05, 0.24, 0.08); else ctx.rect(0.08, -0.16, 1.05, 0.24); ctx.fill(); }
+      // head
+      ctx.fillStyle = '#dcab84';
+      ctx.beginPath(); ctx.arc(0.07, 0, 0.2, 0, TAU); ctx.fill();
+      ctx.strokeStyle = 'rgba(10, 8, 8, 0.45)'; ctx.lineWidth = 0.035; ctx.stroke();
+      ctx.fillStyle = '#2a2320';
+      ctx.beginPath(); ctx.arc(-0.02, 0, 0.19, 0, TAU); ctx.fill();
+      // muzzle flash
+      if (h.muzzle > 0) {
+        const tip = 0.2 + gunLen + 0.08;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = 'rgba(255, 224, 140, 0.95)';
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * TAU, rr2 = k % 2 === 0 ? 0.32 : 0.11;
+          const px = tip + Math.cos(a) * rr2, py = Math.sin(a) * rr2;
+          if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        }
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255, 150, 60, 0.4)';
+        ctx.beginPath(); ctx.arc(tip, 0, 0.42, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     drawFPVOne(ctx, kind, obj, r, fwd, proj) {
@@ -324,6 +442,29 @@
 
   // ── pedestrian top-down sprite ─────────────────────────────────────────
   function drawPedTop(ctx, p, time) {
+    if (p.state === 'down') {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.h + 1.57);
+      ctx.scale(1.85, 1.85);
+      const fade = clamp(1 - Math.max(0, (p.downT || 0) - 5.5) / 3, 0.2, 1);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = 'rgba(70, 16, 16, 0.35)';
+      ctx.beginPath(); ctx.ellipse(0.05, 0.05, 0.36, 0.32, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.coat;
+      ctx.strokeStyle = 'rgba(8,12,14,0.55)';
+      ctx.lineWidth = 0.045;
+      ctx.beginPath(); ctx.ellipse(0, 0, 0.3, 0.24, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = p.pants;
+      ctx.beginPath(); ctx.ellipse(-0.34, -0.1, 0.2, 0.11, 0.2, 0, TAU); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-0.34, 0.1, 0.2, 0.11, -0.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.skin;
+      ctx.beginPath(); ctx.arc(0.32, 0, 0.17, 0, TAU); ctx.fill();
+      ctx.fillStyle = p.hair;
+      ctx.beginPath(); ctx.arc(0.28, 0, 0.15, 0, TAU); ctx.fill();
+      ctx.restore();
+      return;
+    }
     const sc = 1.85;
     const moving = clamp(p.speed / 1.2, 0, 1);
     const ph = p.phase * (5.4 + p.speed * 2.2);

@@ -928,7 +928,7 @@
         speed: 0, tx: null, ty: null,
         alt: 0, phase: Math.random() * 10, seed: Math.random(),
         scared: 0, friend: 0, chasedUntil: 0, flyDir: 0, flySpeed: 8, flyAlt: 5,
-        bubble: '',
+        bubble: '', hitDown: 0,
       };
       if (species === 'butterfly') { a.alt = 0.6; a.state = 'flutter'; }
       this.list.push(a);
@@ -952,12 +952,12 @@
       }
       // Town crew — these roam and relocate near the player as you travel.
       const plan = [
-        ['cat', 4, ['tabby', 'grey', 'black', 'ginger']],
-        ['dog', 3, ['beagle', 'mutt', 'chocolate']],
-        ['squirrel', 3, ['red']],
-        ['pigeon', 7, ['grey', 'white', 'charcoal', 'blue']],
-        ['butterfly', 5, ['orange', 'blue', 'yellow', 'white']],
-        ['hedgehog', 2, ['brown']],
+        ['cat', 10, ['tabby', 'grey', 'black', 'ginger']],
+        ['dog', 6, ['beagle', 'mutt', 'chocolate']],
+        ['squirrel', 8, ['red']],
+        ['pigeon', 16, ['grey', 'white', 'charcoal', 'blue']],
+        ['butterfly', 12, ['orange', 'blue', 'yellow', 'white']],
+        ['hedgehog', 4, ['brown']],
       ];
       let k = 0;
       for (const [species, n, variants] of plan) {
@@ -1004,6 +1004,15 @@
       a.h = wrap(a.h + wrap(want - a.h) * (1 - Math.exp(-rate * dt)));
     }
 
+    panicNear(x, y, radius) {
+      for (const a of this.list) {
+        if (a.hitDown) continue;
+        if (Math.hypot(a.x - x, a.y - y) < radius) {
+          a.scared = Math.max(a.scared || 0, 2.4 + Math.random() * 2);
+        }
+      }
+    }
+
     startle(a, time) {
       if (!a) return;
       a.chasedUntil = time + 5.5;
@@ -1023,6 +1032,17 @@
       const time = this.time;
 
       for (const a of this.list) {
+        if (a.hitDown) {
+          if (time >= a.hitDown) {
+            a.hitDown = 0;
+            if (a.anchor) {
+              a.x = a.homeX; a.y = a.homeY; a.alt = 0; a.state = 'idle'; a.stateT = 1; a.speed = 0; a.scared = 0; a.friend = 0; a.tx = null;
+            } else {
+              this._respawn(a, rx, ry);
+            }
+          }
+          continue;
+        }
         a.phase += dt * (a.species === 'butterfly' ? 1 : 1);
         const dRef = Math.hypot(a.x - rx, a.y - ry);
         if (!a.anchor && dRef > 175) { this._respawn(a, rx, ry); continue; }
@@ -1200,6 +1220,7 @@
     // Top-down ambient pass (called inside the world transform).
     drawTop(ctx, game, time, zoom, rot, view) {
       for (const a of this.list) {
+        if (a.hitDown) continue;
         if (view && (a.x < view.x1 - 6 || a.x > view.x2 + 6 || a.y < view.y1 - 6 || a.y > view.y2 + 6)) continue;
         if (a.chasedUntil) {
           const pulse = 0.5 + 0.5 * Math.sin(time * 8);
