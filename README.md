@@ -53,6 +53,29 @@ The main map starts in **car-up** mode: it rotates smoothly as you drive so the
 car always faces the top of the screen. Press `C` (or tap the `CAR UP` button)
 to switch between car-up and fixed north-up. The minimap stays north-up.
 
+**Biscuit**, a Cavalier King Charles Spaniel (Blenheim chestnut-and-white),
+rides along in the car. Press `E` (or the `DOG` button) to let him out and take
+control: he uses the same `W` `A` `S` `D` / arrow keys as the car, runs on
+roads, pavements, grass and gardens with no off-road penalty, and `Space` /
+`S` makes him sit and cancel whatever he is doing. Press `E` again to hop back
+in the car. `R` trots him back to the bumper; `H` sends him home to the Różana
+5 garden. `V` first-person view becomes a low dog's-eye camera framed by
+floppy spaniel ears. He can even collect and deliver parcels on a Courier
+Shift, or chase the suspect in Police Pursuit.
+
+Biscuit is **easily distracted**: every so often he spots a squirrel, cat,
+pigeon, butterfly or another dog nearby and bolts after it (`SPACE` or brake to
+call him off), locks onto a fascinating smell for a sniff, chases his tail in
+circles, or gets a burst of zoomies. A speech bubble says what has his
+attention.
+
+The town is alive with ambient animals: wandering cats and neighbourhood dogs,
+squirrels, pecking pigeons that take off when spooked, butterflies over the
+gardens, and hedgehogs that curl up when approached. They react to the car and
+to Biscuit, and new ones relocate near you as you travel. The Różana 5 garden
+has its own residents — two cats, a corgi, pigeons, a squirrel, butterflies and
+a hedgehog.
+
 **Home** is at ul. Różana 5, south-east of the town centre: press `H` while driving
 to respawn there on Różana street facing the house. The house itself is modelled
 from satellite imagery — a terracotta-roofed south wing with two roof windows,
@@ -76,7 +99,8 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `A` `D` / `←` `→` | Steer |
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
-| `H` | Respawn at home — ul. Różana 5 |
+| `H` | Respawn at home — ul. Różana 5 (or Biscuit's home spot in the garden) |
+| `E` | Toggle Biscuit the dog / back in the car |
 | `C` | Map orientation: car-up / north-up |
 | `V` | Toggle first-person view (FPV) / top-down map |
 | `-` / `+` | Zoom the map out (down to the whole town) / in |
@@ -98,7 +122,8 @@ tyre noise, chimes, countdown beeps) — there are no audio files.
 | [style.css](style.css) | Dark "blue hour" styling, responsive and touch layouts |
 | [js/world.js](js/world.js) | Decodes `map-data.js`, builds the road graph, A* routing, nearest-road lookup, building collision grid |
 | [js/gfx.js](js/gfx.js) | Main canvas renderer: top-down map with pseudo-3D buildings, labels, route, markers, car, lights, skid marks — plus the perspective first-person (FPV) renderer (`renderFPV`) |
-| [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow |
+| [js/animals.js](js/animals.js) | Ambient cats, dogs, squirrels, pigeons, butterflies and hedgehogs, plus Biscuit the Cavalier King Charles Spaniel (top-down + FPV sprites) |
+| [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow, animal dots and home marker |
 | [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes |
 | [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
 | [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads; includes per-building height + type metadata |

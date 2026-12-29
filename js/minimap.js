@@ -112,8 +112,10 @@
       ctx.clearRect(0, 0, this.w, this.h);
       ctx.drawImage(this.bg, 0, 0);
 
-      const { car, route, phase, targetPlace, time } = game;
-      if (!car) return;
+      const { route, phase, targetPlace, time } = game;
+      const dogOn = game.actor === 'dog' && !!game.dog;
+      const actor = dogOn ? game.dog : game.car;
+      if (!actor) return;
       const police = game.mode === 'police';
       const color = police ? '#ff5a4a' : phase === 'carry' ? '#5de4d3' : '#ffc857';
       ctx.save();
@@ -200,19 +202,44 @@
         ctx.restore();
       }
 
-      // Car arrow.
-      const x = this.px(car.x), y = this.py(car.y);
+      // Ambient animals as tiny dots so cats, dogs and squirrels are findable.
+      if (HD.animals) {
+        for (const a of HD.animals.list) {
+          const col = a.species === 'cat' ? '#e0a05a' : a.species === 'dog' ? '#ffd166' : a.species === 'squirrel' ? '#c07a42' : a.species === 'pigeon' ? '#cfd8dc' : null;
+          if (!col) continue;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(this.px(a.x), this.py(a.y), a.species === 'pigeon' ? 2.2 : 2.8, 0, TAU);
+          ctx.fill();
+        }
+      }
+
+      // Parked car dot while Biscuit is out.
+      if (dogOn && game.car) {
+        const cx = this.px(game.car.x), cy = this.py(game.car.y);
+        ctx.fillStyle = 'rgba(7, 15, 17, 0.8)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 9.5, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#ff6b4a';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 4.5, 0, TAU);
+        ctx.fill();
+      }
+
+      // Active actor arrow (car, or Biscuit in gold).
+      const x = this.px(actor.x), y = this.py(actor.y);
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(car.h);
-      ctx.fillStyle = police ? '#eaf1ff' : '#ff6b4a';
+      ctx.rotate(actor.h);
+      ctx.fillStyle = dogOn ? '#ffd166' : police ? '#eaf1ff' : '#ff6b4a';
       ctx.strokeStyle = '#071013';
       ctx.lineWidth = 4;
       ctx.beginPath();
-      ctx.moveTo(15, 0);
-      ctx.lineTo(-10, -10);
-      ctx.lineTo(-5, 0);
-      ctx.lineTo(-10, 10);
+      ctx.moveTo(dogOn ? 12 : 15, 0);
+      ctx.lineTo(dogOn ? -8 : -10, dogOn ? -8 : -10);
+      ctx.lineTo(dogOn ? -4 : -5, 0);
+      ctx.lineTo(dogOn ? -8 : -10, dogOn ? 8 : 10);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();

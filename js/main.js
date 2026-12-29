@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const HD = window.HD;
-  const { clamp, damp, fmtInt, fmtDist, fmtTime, roadDisplayName } = HD.util;
+  const { clamp, damp, fmtInt, fmtDist, fmtTime, roadDisplayName, TAU } = HD.util;
   const C = HD.C;
   const W = HD.world;
   const sound = HD.sound;
@@ -14,6 +14,7 @@
     const app = $('app');
     const gfx = HD.createGfx($('game'));
     const minimap = HD.createMinimap($('minimap'));
+    const animals = (HD.animals = new HD.Animals());
 
     const el = {
       app,
@@ -30,6 +31,7 @@
       targetBadge: $('target-badge'), tbTag: $('tb-tag'), tbName: $('tb-name'), tbDist: $('tb-dist'),
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
       btnView: $('btn-view'), viewLabel: $('view-label'),
+      btnDog: $('btn-dog'), dogLabel: $('dog-label'),
       btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
       btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'),
       pauseCopy: $('pause-copy'), pauseKicker: $('pause-kicker'),
@@ -73,12 +75,21 @@
       score: 0, deliveries: 0, ramHits: 0, timeLeft: C.SHIFT_START, route: null, routeDist: 0, legDist: 0,
       time: 0, shake: 0, timeScale: 1, suspect: null,
       car: { x: W.startPoint.x, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, steer: 0, speed: 0, vf: 0, braking: false, drifting: false, offroad: false, near: null },
+      actor: 'car',
+      dog: {
+        x: W.startPoint.x + 2.4, y: W.startPoint.y, h: W.startPoint.heading, vx: 0, vy: 0, speed: 0,
+        anim: 0, sit: 0, excited: 0, distract: null, nextDistractAt: 6, bubble: '', _bonkAt: -10, _dustAcc: 0,
+      },
       cam: { x: 0, y: 0, zoom: 2.6, rot: 0 }, view: 'top',
       skids: [], particles: [], bursts: [],
       stats: { distance: 0, topSpeed: 0 },
       _badgeOff: null, _offroadShown: false, _low: false,
     };
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
+    const DOG_MAX = 16.5;
+    const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const activeActor = () => (game.actor === 'dog' ? game.dog : game.car);
+    const activeMax = () => (game.actor === 'dog' ? DOG_MAX : C.MAX_SPEED);
     const txtCache = new WeakMap();
     const setText = (node, val) => { if (txtCache.get(node) !== val) { txtCache.set(node, val); node.textContent = val; } };
     let badgeWidth = 220;
@@ -96,9 +107,19 @@
       const d = Math.atan2(Math.sin(target - cur), Math.cos(target - cur));
       return cur + d * (1 - Math.exp(-lambda * dt));
     };
-    const desiredCamRot = () => (camMode === 'heading' ? -Math.PI / 2 - game.car.h : 0);
+    const desiredCamRot = () => (camMode === 'heading' ? -Math.PI / 2 - activeActor().h : 0);
     const updateCamButton = () => {
-      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? 'CAR UP' : 'NORTH UP';
+      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? (game.actor === 'dog' ? 'DOG UP' : 'CAR UP') : 'NORTH UP';
+    };
+    const updateDogButton = () => {
+      const dogOn = game.actor === 'dog';
+      if (el.dogLabel) el.dogLabel.textContent = dogOn ? 'CAR' : 'DOG';
+      if (el.btnDog) {
+        el.btnDog.classList.toggle('active', dogOn);
+        el.btnDog.setAttribute('aria-pressed', dogOn ? 'true' : 'false');
+        el.btnDog.title = dogOn ? 'Get back in the car (E)' : 'Take Biscuit for a walk (E)';
+        el.btnDog.setAttribute('aria-label', dogOn ? 'Get back in the car' : 'Take Biscuit for a walk');
+      }
     };
     const toggleCamera = () => {
       camMode = camMode === 'heading' ? 'north' : 'heading';
@@ -124,8 +145,9 @@
       try { localStorage.setItem(C.VIEW_KEY, viewMode); } catch (_) { /* ignore */ }
       updateViewButton();
       if (game.state !== 'menu') {
+        const camName = game.actor === 'dog' ? "Biscuit's-eye camera" : 'Driver camera';
         showToast(viewMode === 'fpv'
-          ? '<strong>FIRST-PERSON VIEW</strong><span>Driver camera — press <b>V</b> for top-down</span>'
+          ? `<strong>FIRST-PERSON VIEW</strong><span>${camName} — press <b>V</b> for top-down</span>`
           : '<strong>TOP-DOWN VIEW</strong><span>Map camera — press <b>V</b> for first person</span>', '', 1700);
       }
     };
@@ -186,20 +208,21 @@
       game.cam.rot = dampAngle(game.cam.rot, 0, 4, dt);
     };
     const snapCamera = () => {
-      game.cam.x = game.car.x; game.cam.y = game.car.y;
+      const actor = activeActor();
+      game.cam.x = actor.x; game.cam.y = actor.y;
       game.cam.rot = desiredCamRot();
       game.cam.zoom = zoomBase() * 5.4 * activeZoom();
       clampCameraToTown();
     };
     const updateCamera = (dt) => {
-      const car = game.car;
-      game.cam.x = damp(game.cam.x, car.x + car.vx * 0.52, 3.8, dt);
-      game.cam.y = damp(game.cam.y, car.y + car.vy * 0.52, 3.8, dt);
+      const actor = activeActor();
+      game.cam.x = damp(game.cam.x, actor.x + actor.vx * 0.52, 3.8, dt);
+      game.cam.y = damp(game.cam.y, actor.y + actor.vy * 0.52, 3.8, dt);
       game.cam.rot = dampAngle(game.cam.rot, desiredCamRot(), 7, dt);
-      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(car.speed / C.MAX_SPEED, 0, 1)) * activeZoom();
+      const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(actor.speed / activeMax(), 0, 1)) * activeZoom();
       game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
       clampCameraToTown();
-      const targetShake = car.offroad ? clamp(car.speed * 0.08, 0.3, 2.2) : 0;
+      const targetShake = game.actor === 'car' && actor.offroad ? clamp(actor.speed * 0.08, 0.3, 2.2) : 0;
       game.shake = game.shake > targetShake ? Math.max(targetShake, game.shake - dt * 32) : damp(game.shake, targetShake, 6, dt);
     };
 
@@ -237,10 +260,11 @@
 
     // ── mission selection ──────────────────────────────────────────────────
     function choosePickup(excludeIndex = -1) {
-      const near = W.nearestRoad(game.car.x, game.car.y, 12);
+      const actor = activeActor();
+      const near = W.nearestRoad(actor.x, actor.y, 12);
       if (!near) return false;
       const from = { x: near.qx, y: near.qy, segId: near.segId };
-      const extra = Math.hypot(near.qx - game.car.x, near.qy - game.car.y);
+      const extra = Math.hypot(near.qx - actor.x, near.qy - actor.y);
       const opts = [];
       for (let i = 0; i < W.places.length; i++) {
         if (i === excludeIndex) continue;
@@ -264,7 +288,7 @@
       game.targetPlace = W.places[pick.i];
       game.phase = 'pickup';
       game.legDist = pick.dist;
-      game.route = [[game.car.x, game.car.y], ...pick.points];
+      game.route = [[actor.x, actor.y], ...pick.points];
       game.routeDist = pick.dist;
       return true;
     }
@@ -298,8 +322,9 @@
     }
 
     function recalcRoute() {
+      const actor = activeActor();
       if (game.mode === 'police' && game.suspect) {
-        const near = W.nearestRoad(game.car.x, game.car.y, 12);
+        const near = W.nearestRoad(actor.x, actor.y, 12);
         const sn = W.nearestRoad(game.suspect.x, game.suspect.y, 12);
         if (!near || !sn) return;
         const r = W.findRoute(
@@ -307,17 +332,17 @@
           { x: sn.qx, y: sn.qy, segId: sn.segId },
         );
         if (!r) return;
-        game.route = [[game.car.x, game.car.y], ...r.points];
-        game.routeDist = r.dist + Math.hypot(near.qx - game.car.x, near.qy - game.car.y);
+        game.route = [[actor.x, actor.y], ...r.points];
+        game.routeDist = r.dist + Math.hypot(near.qx - actor.x, near.qy - actor.y);
         return;
       }
       if (game.mode !== 'shift' || !game.targetPlace) return;
-      const near = W.nearestRoad(game.car.x, game.car.y, 12);
+      const near = W.nearestRoad(actor.x, actor.y, 12);
       if (!near) return;
       const r = W.findRoute({ x: near.qx, y: near.qy, segId: near.segId }, game.targetPlace);
       if (!r) return;
-      game.route = [[game.car.x, game.car.y], ...r.points];
-      game.routeDist = r.dist + Math.hypot(near.qx - game.car.x, near.qy - game.car.y);
+      game.route = [[actor.x, actor.y], ...r.points];
+      game.routeDist = r.dist + Math.hypot(near.qx - actor.x, near.qy - actor.y);
     }
 
     function refreshMission() {
@@ -534,11 +559,265 @@
       }
     }
 
+    // ── Biscuit the Cavalier King Charles Spaniel ──────────────────────────
+    function findDogSpot(x, y, h) {
+      const c = Math.cos(h), s = Math.sin(h);
+      for (const [lx, ly] of [[2.35, 0], [-2.35, 0], [0, 2.35], [0, -2.35], [0, 3.5], [2.35, 1.6], [-2.35, -1.6]]) {
+        const wx = x + c * lx - s * ly, wy = y + s * lx + c * ly;
+        if (!W.hitsBuildingCircle(wx, wy, 0.6)) return { x: wx, y: wy };
+      }
+      return { x, y };
+    }
+
+    function endDistraction(d, note) {
+      d.distract = null; d.bubble = '';
+      d.excited = Math.max(d.excited || 0, 0.85);
+      d.nextDistractAt = game.time + 10 + Math.random() * 8;
+      if (note) showToast(`<strong>BISCUIT</strong><span>${escapeHtml(note)}</span>`, '', 1700);
+    }
+
+    function startDistraction(d) {
+      if (!animals) return;
+      const time = game.time;
+      const near = [];
+      for (const a of animals.list) {
+        if ((a.alt || 0) > 2.4) continue;
+        const dist = Math.hypot(a.x - d.x, a.y - d.y);
+        if (dist > 1.2 && dist < 27) near.push({ a, dist });
+      }
+      const want = ['squirrel', 'cat', 'pigeon', 'butterfly', 'dog'];
+      const cands = near.filter((c) => want.includes(c.a.species));
+      const rank = { squirrel: 0, cat: 1, pigeon: 2, dog: 3, butterfly: 4 };
+      cands.sort((p, q) => rank[p.a.species] - rank[q.a.species] || p.dist - q.dist);
+      const roll = Math.random();
+      if (cands.length && roll < 0.74) {
+        const pick = cands[Math.floor(Math.random() * Math.min(3, cands.length))].a;
+        animals.startle(pick, time);
+        const meta = {
+          squirrel: ['SQUIRREL!', 'Squirrel! Must chase. Official business.', 'SQUIRREL!'],
+          cat: ['CAT!', 'A cat! Biscuit would like to say hello. Loudly.', 'CAT!'],
+          pigeon: ['PIGEON!', 'A pigeon! Feathers! Must investigate.', 'PIGEON!'],
+          butterfly: ['BUTTERFLY!', 'Fascinating. Absolutely fascinating.', 'BUTTERFLY!'],
+          dog: ['NEW FRIEND!', 'Another dog! Play bow activated.', 'NEW FRIEND!'],
+        }[pick.species] || ['SOMETHING!', 'Something moved!', 'SOMETHING!'];
+        d.distract = { kind: 'chase', target: pick, t: 0, max: 5.2, label: meta[2] };
+        d.bubble = meta[2];
+        d.excited = 1;
+        if (pick.species === 'dog') pick.friend = Math.max(pick.friend, 9);
+        else pick.scared = Math.max(pick.scared, 3.6);
+        sound.ensure(); sound.bark();
+        showToast(`<strong>${meta[0]}</strong><span>${meta[1]}</span>`, '', 2400);
+        return;
+      }
+      if (roll < 0.88) {
+        const ang = Math.random() * TAU, r = 5 + Math.random() * 5.5;
+        const tx = d.x + Math.cos(ang) * r, ty = d.y + Math.sin(ang) * r;
+        if (!W.hitsBuildingCircle(tx, ty, 0.7)) {
+          d.distract = { kind: 'sniff', tx, ty, t: 0, max: 24, phase: 'go' };
+          d.bubble = 'SMELLS GOOD!';
+          d.excited = 0.9;
+          showToast('<strong>WHAT&#39;S THAT SMELL?</strong><span>Biscuit has locked on to a very good spot</span>', '', 2400);
+          return;
+        }
+      }
+      if (roll < 0.95) {
+        d.distract = { kind: 'tail', t: 0, max: 2.4 };
+        d.bubble = 'CHASING TAIL!';
+        d.excited = 1;
+        showToast('<strong>CHASING HIS TAIL</strong><span>Almost got it. Almost.</span>', '', 2200);
+        return;
+      }
+      d.distract = { kind: 'zoom', t: 0, max: 2.8, ang: d.h + (Math.random() - 0.5) * 2 };
+      d.bubble = 'ZOOMIES!';
+      d.excited = 1;
+      sound.ensure(); sound.bark();
+      showToast('<strong>ZOOMIES!</strong><span>Hold on to the leash</span>', '', 2200);
+    }
+
+    function updateDogPhysics(dt) {
+      const d = game.dog, k = keys, time = game.time;
+      let auto = false;
+      const dis = d.distract;
+      if (dis) {
+        dis.t += dt;
+        if (dis.kind === 'chase') {
+          const a = dis.target;
+          if (!a || (a.alt || 0) > 2.6 || dis.t > dis.max) {
+            endDistraction(d);
+          } else {
+            const dx = a.x - d.x, dy = a.y - d.y;
+            const dd = Math.hypot(dx, dy);
+            if (dd < 1.25) {
+              const what = dis.label.replace('!', '');
+              const msg = a.species === 'dog' ? 'Biscuit made a new friend!'
+                : a.species === 'butterfly' ? `${what} fluttered away. Biscuit is delighted.`
+                : `${what} got away! Biscuit is fine.`;
+              endDistraction(d, msg);
+            } else {
+              const want = Math.atan2(dy, dx);
+              const delta = Math.abs(wrapAngle(want - d.h));
+              d.h = wrapAngle(d.h + clamp(wrapAngle(want - d.h), -1, 1) * 4.9 * dt);
+              const tSpeed = dd < 3 ? 6.2 : 8.7;
+              d.speed = damp(d.speed, tSpeed, 5, dt);
+              auto = true;
+              if (delta > 1.8) {
+                dis.stuck = (dis.stuck || 0) + dt;
+                if (dis.stuck > 1.2) endDistraction(d);
+              } else dis.stuck = 0;
+            }
+          }
+        } else if (dis.kind === 'sniff') {
+          if (dis.phase === 'sniff') {
+            d.speed = damp(d.speed, 0, 14, dt);
+            d.h = wrapAngle(d.h + Math.sin(time * 2.4) * 0.5 * dt);
+            if (dis.t > dis.max) endDistraction(d, '10/10 smell. Would sniff again.');
+            auto = true;
+          } else {
+            const dx = dis.tx - d.x, dy = dis.ty - d.y;
+            const dd = Math.hypot(dx, dy);
+            if (dd < 1.35) {
+              dis.phase = 'sniff'; dis.t = 0; dis.max = 2.4;
+              d.bubble = 'SNIFF SNIFF!';
+              d.speed *= 0.2;
+              auto = true;
+            } else if (dis.t > 8) {
+              endDistraction(d);
+            } else {
+              const want = Math.atan2(dy, dx);
+              d.h = wrapAngle(d.h + clamp(wrapAngle(want - d.h), -1, 1) * 4.4 * dt);
+              d.speed = damp(d.speed, dd < 3 ? 3.2 : 5.2, 6, dt);
+              auto = true;
+            }
+          }
+        } else if (dis.kind === 'tail') {
+          d.speed = damp(d.speed, 0, 14, dt);
+          d.h = wrapAngle(d.h + 10.8 * dt);
+          if (dis.t > dis.max) endDistraction(d, 'Dizzy. Worth it.');
+          auto = true;
+        } else if (dis.kind === 'zoom') {
+          const want = dis.ang + dis.t * 2.7;
+          d.h = wrapAngle(d.h + clamp(wrapAngle(want - d.h), -1, 1) * 6.5 * dt);
+          d.speed = damp(d.speed, 9.6, 6, dt);
+          if (dis.t > dis.max) endDistraction(d);
+          auto = true;
+        }
+      }
+      if (auto && (k.brake || k.hand)) {
+        endDistraction(d, 'Biscuit, stay!');
+        auto = false;
+      }
+      if (!d.distract) auto = false;
+
+      if (!auto) {
+        const steer = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+        const turnRate = 2.9 + 3.3 / (1 + Math.abs(d.speed) * 0.2);
+        if (steer) d.h = wrapAngle(d.h + steer * turnRate * dt);
+        const thr = k.gas ? 1 : 0;
+        const brk = k.brake || k.hand ? 1 : 0;
+        if (thr) d.speed += 19 * (1 - clamp(d.speed / DOG_MAX, 0, 0.86)) * dt;
+        if (brk) d.speed = Math.max(0, d.speed - (k.hand ? 48 : 34) * dt);
+        if (!thr && !brk) d.speed *= Math.exp(-3.2 * dt);
+        if (Math.abs(d.speed) < 0.05) d.speed = 0;
+        d.speed = clamp(d.speed, 0, DOG_MAX);
+      } else {
+        const steer = (k.right ? 1 : 0) - (k.left ? 1 : 0);
+        if (steer) d.h = wrapAngle(d.h + steer * 1.4 * dt);
+        if (k.gas) d.speed = Math.min(DOG_MAX, d.speed + 8 * dt);
+      }
+
+      const c = Math.cos(d.h), s = Math.sin(d.h);
+      if (d.speed > 0.001) {
+        const nx = d.x + c * d.speed * dt, ny = d.y + s * d.speed * dt;
+        let px = nx, py = ny;
+        if (W.hitsBuildingCircle(nx, ny, 0.5)) {
+          if (!W.hitsBuildingCircle(nx, d.y, 0.5)) { px = nx; py = d.y; }
+          else if (!W.hitsBuildingCircle(d.x, ny, 0.5)) { px = d.x; py = ny; }
+          else { px = d.x; py = d.y; }
+          d.speed *= 0.3;
+          if (time - d._bonkAt > 0.6) {
+            d._bonkAt = time;
+            d.excited = Math.max(d.excited || 0, 0.6);
+            game.shake = Math.max(game.shake, 2.2);
+            if (sound.yip) sound.yip();
+          }
+        }
+        const minX = W.bounds.minX + 18, maxX = W.bounds.maxX - 18;
+        const minY = W.bounds.minY + 18, maxY = W.bounds.maxY - 18;
+        if (px < minX) { px = minX; d.speed *= 0.4; }
+        else if (px > maxX) { px = maxX; d.speed *= 0.4; }
+        if (py < minY) { py = minY; d.speed *= 0.4; }
+        else if (py > maxY) { py = maxY; d.speed *= 0.4; }
+        d.x = px; d.y = py;
+      }
+      d.vx = Math.cos(d.h) * d.speed;
+      d.vy = Math.sin(d.h) * d.speed;
+      d.anim = (d.anim || 0) + d.speed * dt * 1.3;
+      const moving = d.speed > 0.35 || auto;
+      d.sit = damp(d.sit || 0, moving || d.distract ? 0 : 1, 7, dt);
+      d.excited = Math.max(0, (d.excited || 0) - dt * 0.5);
+      if (d.excited < 0.02) d.excited = 0;
+
+      const moved = Math.hypot(d.x - game._lastX, d.y - game._lastY);
+      if (moved < 6) game.stats.distance += moved;
+      game._lastX = d.x; game._lastY = d.y;
+      const kmh = d.speed * 3.6;
+      if (kmh > game.stats.topSpeed) game.stats.topSpeed = kmh;
+
+      const near = W.nearestRoad(d.x, d.y, 1);
+      if (d.speed > 3 && !(near && near.onRoad)) {
+        d._dustAcc = (d._dustAcc || 0) + dt * Math.min(20, d.speed * 1.4);
+        while (d._dustAcc >= 1) {
+          d._dustAcc -= 1;
+          spawnDust(d.x - c * 0.5, d.y - s * 0.5, d.vx, d.vy, d);
+        }
+      } else {
+        d._dustAcc = 0;
+      }
+
+      if (!d.distract && time >= d.nextDistractAt) {
+        if (d.speed < 1 && k.hand) d.nextDistractAt = time + 1.5;
+        else startDistraction(d);
+      }
+    }
+
+    function toggleDog() {
+      if (game.state !== 'playing') return;
+      const car = game.car, dog = game.dog;
+      if (game.actor === 'car') {
+        car.vx = 0; car.vy = 0; car.speed = 0; car.vf = 0; car.steer = 0;
+        car.braking = false; car.drifting = false; car.offroad = false;
+        const spot = findDogSpot(car.x, car.y, car.h);
+        dog.x = spot.x; dog.y = spot.y; dog.h = car.h;
+        dog.vx = 0; dog.vy = 0; dog.speed = 0; dog.sit = 0; dog.excited = 1;
+        dog.distract = null; dog.bubble = ''; dog._dustAcc = 0;
+        dog.nextDistractAt = game.time + 5 + Math.random() * 6;
+        game.actor = 'dog';
+        game._lastX = dog.x; game._lastY = dog.y;
+        game._skidPrev = null;
+        sound.ensure(); sound.bark();
+        showToast('<strong>BISCUIT OFF THE LEASH</strong><span>Cavalier King Charles Spaniel — run anywhere, E back in the car</span>', '', 2800);
+      } else {
+        dog.distract = null; dog.bubble = '';
+        dog.speed = 0; dog.vx = 0; dog.vy = 0; dog.sit = 0;
+        game.actor = 'car';
+        game._lastX = car.x; game._lastY = car.y;
+        sound.click();
+        showToast('<strong>BACK IN THE CAR</strong><span>Biscuit hops in — press E to walk again</span>', '', 1800);
+      }
+      resetKeys();
+      const actor = activeActor();
+      game.cam.x = actor.x; game.cam.y = actor.y;
+      game.cam.rot = desiredCamRot();
+      updateDogButton();
+      updateCamButton();
+    }
+
     // ── pickup / delivery ──────────────────────────────────────────────────
     function checkTarget() {
       if (game.mode !== 'shift' || !game.targetPlace) return;
       const p = game.targetPlace;
-      if (Math.hypot(game.car.x - p.x, game.car.y - p.y) > C.PICKUP_RADIUS) return;
+      const actor = activeActor();
+      if (Math.hypot(actor.x - p.x, actor.y - p.y) > C.PICKUP_RADIUS) return;
 
       if (game.phase === 'pickup') {
         const picked = p;
@@ -579,7 +858,6 @@
     }
 
     // ── police pursuit ─────────────────────────────────────────────────────
-    const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
     function snapPoint(x, y, ring = 8) {
       const n = W.nearestRoad(x, y, ring);
@@ -625,7 +903,8 @@
         if (!snap) continue;
         const r = W.findRoute(fromSnap, snap);
         if (!r || r.dist < 120) continue;
-        const awayFromCop = Math.hypot(p.x - game.car.x, p.y - game.car.y);
+        const cop = activeActor();
+        const awayFromCop = Math.hypot(p.x - cop.x, p.y - cop.y);
         opts.push({ i, snap, points: r.points, score: r.dist + awayFromCop * 0.45 + Math.random() * 260 });
       }
       if (!opts.length) return false;
@@ -659,7 +938,7 @@
     }
 
     function updateSuspect(dt) {
-      const s = game.suspect, car = game.car;
+      const s = game.suspect, car = activeActor();
       if (!s) return;
       s.hitCooldown = Math.max(0, s.hitCooldown - dt);
       s.stagger = Math.max(0, s.stagger - dt);
@@ -744,7 +1023,7 @@
     }
 
     function updatePoliceCollision(dt) {
-      const s = game.suspect, car = game.car;
+      const s = game.suspect, car = activeActor();
       if (!s) return;
       const dx = s.x - car.x, dy = s.y - car.y;
       const dist = Math.hypot(dx, dy);
@@ -845,6 +1124,18 @@
       const home = W.home;
       const sp = home && home.spawn;
       if (!sp) return;
+      if (game.actor === 'dog') {
+        const d = game.dog;
+        d.x = 305.0; d.y = 801.4; d.h = 0.15;
+        if (W.hitsBuildingCircle(d.x, d.y, 0.6)) { d.x = 304.0; d.y = 801.2; }
+        d.vx = 0; d.vy = 0; d.speed = 0; d.sit = 0; d.distract = null; d.bubble = '';
+        d.nextDistractAt = game.time + 6 + Math.random() * 6;
+        game._lastX = d.x; game._lastY = d.y;
+        game.cam.x = d.x; game.cam.y = d.y;
+        sound.click();
+        showToast(`<strong>HOME</strong><span>Biscuit is home at ul. ${escapeHtml(home.name)}</span>`, '', 1600);
+        return;
+      }
       const car = game.car;
       car.x = sp.x; car.y = sp.y; car.h = sp.h;
       car.vx = 0; car.vy = 0; car.steer = 0; car.speed = 0; car.vf = 0;
@@ -858,6 +1149,18 @@
     // ── reset car to nearest road ──────────────────────────────────────────
     function resetCar() {
       if (game.state !== 'playing') return;
+      if (game.actor === 'dog') {
+        const d = game.dog, car = game.car;
+        const spot = findDogSpot(car.x, car.y, car.h);
+        d.x = spot.x; d.y = spot.y; d.h = car.h;
+        d.vx = 0; d.vy = 0; d.speed = 0; d.sit = 0; d.distract = null; d.bubble = '';
+        d.nextDistractAt = game.time + 6 + Math.random() * 6;
+        game._lastX = d.x; game._lastY = d.y;
+        game.cam.x = d.x; game.cam.y = d.y;
+        sound.click();
+        showToast('<strong>BACK TO THE CAR</strong><span>Biscuit trots back to the bumper</span>', '', 1500);
+        return;
+      }
       const car = game.car;
       const near = W.nearestRoad(car.x, car.y, 16);
       if (!near) return;
@@ -887,21 +1190,33 @@
     }
 
     function updateHudLive() {
-      const car = game.car;
-      const kmh = Math.round(car.speed * 3.6);
+      const actor = activeActor();
+      const dogOn = game.actor === 'dog';
+      const kmh = Math.round((actor.speed || 0) * 3.6);
       setText(el.speed, String(kmh));
       let gear = 'N';
-      if (car.vf < -0.4) gear = 'R';
+      if (dogOn) gear = 'DOG';
+      else if (actor.vf < -0.4) gear = 'R';
       else if (kmh > 2) gear = String(Math.min(5, Math.floor(kmh / 24) + 1));
       setText(el.gear, gear);
-      el.speedFill.style.width = `${(clamp(car.speed / C.MAX_SPEED, 0, 1) * 100).toFixed(0)}%`;
+      el.gear.classList.toggle('dog', dogOn);
+      el.speedFill.style.width = `${(clamp((actor.speed || 0) / activeMax(), 0, 1) * 100).toFixed(0)}%`;
 
-      const info = car.near;
-      const street = info && info.d <= 16 ? roadDisplayName(info.name) : 'Off-road · Hrubieszów';
+      let street;
+      if (dogOn) {
+        const near = W.nearestRoad(actor.x, actor.y, 1);
+        const onStreet = near && near.d <= C.ROAD_WIDTHS[near.cls] / 2 + 1.2;
+        street = actor.distract
+          ? 'On a mission · Hrubieszów'
+          : onStreet ? roadDisplayName(near.name) : 'Grass & gardens · Hrubieszów';
+      } else {
+        const info = actor.near;
+        street = info && info.d <= 16 ? roadDisplayName(info.name) : 'Off-road · Hrubieszów';
+      }
       setText(el.street, street);
       setText(el.odo, `${(game.stats.distance / 1000).toFixed(1)} KM DRIVEN`);
 
-      const warn = !!car.offroad;
+      const warn = !dogOn && !!actor.offroad;
       if (warn !== game._offroadShown) {
         game._offroadShown = warn;
         el.offroad.classList.toggle('show', warn);
@@ -912,7 +1227,7 @@
         setText(el.score, `${(game.stats.distance / 1000).toFixed(2)} km`);
         setText(el.deliveries, `${Math.round(game.stats.topSpeed)} km/h`);
       } else if (game.targetPlace) {
-        const d = Math.hypot(game.targetPlace.x - car.x, game.targetPlace.y - car.y);
+        const d = Math.hypot(game.targetPlace.x - actor.x, game.targetPlace.y - actor.y);
         const ds = fmtDist(d);
         setText(el.missionDist, ds);
         setText(el.tbDist, ds);
@@ -982,6 +1297,10 @@
     function showMenu() {
       game.state = 'menu'; game.mode = 'menu'; game.phase = null; game.target = null; game.targetPlace = null; game.route = null;
       game.suspect = null; game.ramHits = 0;
+      game.actor = 'car';
+      game.dog.distract = null; game.dog.bubble = '';
+      updateDogButton();
+      updateCamButton();
       el.targetBadge.classList.remove('police', 'carry', 'pickup');
       resetKeys();
       sound.silence();
@@ -1022,6 +1341,14 @@
       car.braking = false; car.drifting = false; car.offroad = false; car.near = W.startInfo;
 
       game.mode = mode; game.state = 'playing';
+      game.actor = 'car';
+      const dog = game.dog;
+      const dspot = findDogSpot(sp.x, sp.y, sp.heading);
+      dog.x = dspot.x; dog.y = dspot.y; dog.h = sp.heading; dog.vx = 0; dog.vy = 0; dog.speed = 0;
+      dog.sit = 0; dog.excited = 0; dog.distract = null; dog.bubble = ''; dog._dustAcc = 0;
+      dog.nextDistractAt = game.time + 6 + Math.random() * 6;
+      updateDogButton();
+      updateCamButton();
       game.phase = mode === 'shift' ? 'pickup' : null;
       game.target = null; game.targetPlace = null; game.route = null; game.routeDist = 0; game.legDist = 0;
       game.score = 0; game.deliveries = 0; game.ramHits = 0; game.suspect = null;
@@ -1174,7 +1501,8 @@
 
     // ── per-frame simulation ───────────────────────────────────────────────
     function updatePlaying(dt) {
-      updateCarPhysics(dt);
+      if (game.actor === 'dog') updateDogPhysics(dt);
+      else updateCarPhysics(dt);
 
       if (game.mode === 'shift') {
         game.timeLeft -= dt;
@@ -1219,14 +1547,19 @@
       updateHudLive();
       updateBadge();
 
-      sound.update({
-        speedKmh: Math.round(game.car.speed * 3.6),
-        throttle: keys.gas,
-        offroad: game.car.offroad,
-        drifting: game.car.drifting,
-        braking: game.car.braking,
-        siren: game.mode === 'police' && !!game.suspect,
-      });
+      if (game.actor === 'dog') {
+        sound.silence();
+      } else {
+        const car = game.car;
+        sound.update({
+          speedKmh: Math.round(car.speed * 3.6),
+          throttle: keys.gas,
+          offroad: car.offroad,
+          drifting: car.drifting,
+          braking: car.braking,
+          siren: game.mode === 'police' && !!game.suspect,
+        });
+      }
     }
 
     function frame(now) {
@@ -1236,8 +1569,10 @@
       if (game.state === 'menu') {
         attractT += dt;
         updateAttractCamera(dt);
+        animals.update(dt, game);
       } else if (game.state === 'playing') {
         updatePlaying(dt);
+        animals.update(dt, game);
       }
       gfx.render(game);
       if (game.state !== 'menu') minimap.draw(game);
@@ -1292,6 +1627,7 @@
       }
       if (e.code === 'KeyR') { if (game.state === 'playing') resetCar(); return; }
       if (e.code === 'KeyH') { if (game.state === 'playing') respawnHome(); return; }
+      if (e.code === 'KeyE') { if (game.state === 'playing') toggleDog(); return; }
       if (e.code === 'Enter') {
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
@@ -1350,6 +1686,7 @@
     bindClick(el.btnSound, () => { toggleSound(); el.btnSound.blur(); });
     bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
     if (el.btnView) bindClick(el.btnView, () => { toggleView(); el.btnView.blur(); });
+    if (el.btnDog) bindClick(el.btnDog, () => { toggleDog(); el.btnDog.blur(); });
     bindClick(el.btnPause, () => { togglePause(); el.btnPause.blur(); });
     bindClick(el.btnResume, () => resumeGame());
     bindClick(el.btnPauseRestart, () => startRun(game.mode === 'free' ? 'free' : game.mode === 'police' ? 'police' : 'shift'));
@@ -1359,10 +1696,11 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, respawnHome, zoom: () => zoomMult, view: () => viewMode };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, zoom: () => zoomMult, view: () => viewMode, animals };
     updateSoundButton();
     updateCamButton();
     updateViewButton();
+    updateDogButton();
     showMenu();
     measureUi();
     requestAnimationFrame(frame);

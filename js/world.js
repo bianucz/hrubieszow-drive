@@ -450,6 +450,29 @@
     return inside;
   }
 
+  function pointBlocked(x, y) {
+    const cx = Math.floor((x - bgX0) / BCELL);
+    const cy = Math.floor((y - bgY0) / BCELL);
+    if (cx < 0 || cy < 0 || cx >= bcols || cy >= brows) return false;
+    const bucket = bGrid[cy * bcols + cx];
+    if (!bucket) return false;
+    for (const id of bucket) {
+      const b = buildings[id];
+      if (x < b.minX || x > b.maxX || y < b.minY || y > b.maxY) continue;
+      if (pointInPoly(b.pts, x, y)) return true;
+    }
+    return false;
+  }
+  // Circle collider for small actors (dog, animals): centre + 8 rim points.
+  function hitsBuildingCircle(x, y, radius = 0.5) {
+    if (pointBlocked(x, y)) return true;
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      if (pointBlocked(x + Math.cos(a) * radius, y + Math.sin(a) * radius)) return true;
+    }
+    return false;
+  }
+
   // Sample the car body (4 corners + centre) against nearby building footprints.
   const CAR_POINTS = [[1.82, 0.82], [1.82, -0.82], [-1.82, 0.82], [-1.82, -0.82], [0, 0]];
   const seenBuildings = new Set();
@@ -479,7 +502,7 @@
   HD.world = {
     D, meta, bounds, S,
     roads, segments, nodeX, nodeY,
-    buildings, hitsBuilding,
+    buildings, hitsBuilding, hitsBuildingCircle,
     places, startPoint, startInfo,
     home, nearestRoad, findRoute,
     // raw map layers for the renderer

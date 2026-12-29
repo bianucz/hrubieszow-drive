@@ -174,6 +174,13 @@
     }
 
     click() { this.ensure(); this.tone(520, 0.05, 'triangle', 0.04); }
+    bark() {
+      this.ensure();
+      this.noiseBurst(0.07, 0.11, 640, 2.2, 'bandpass');
+      this.tone(330, 0.075, 'square', 0.07, 0, 205);
+      this.tone(300, 0.07, 'square', 0.055, 0.11, 185);
+    }
+    yip() { this.ensure(); this.tone(560, 0.075, 'triangle', 0.06, 0, 780); }
     start() { [440, 554, 660].forEach((f, i) => this.tone(f, 0.13, 'triangle', 0.075, i * 0.07)); }
     pickup() { this.tone(660, 0.1, 'triangle', 0.12, 0); this.tone(990, 0.17, 'triangle', 0.11, 0.085); }
     deliver() { [660, 830, 990, 1320].forEach((f, i) => this.tone(f, 0.17, 'triangle', 0.105, i * 0.075)); }

@@ -311,17 +311,20 @@
     screenPoint(x, y, game) {
       if (game.view !== 'fpv' || game.state === 'menu') return this.worldToScreen(x, y, game.cam);
       const { w, h } = this;
-      const car = game.car;
+      const dogMode = game.actor === 'dog' && !!game.dog;
+      const actor = dogMode ? game.dog : game.car;
       const focal = Math.max(w * 0.56, h * 0.62);
       const horizon = h * 0.44;
-      const cosH = Math.cos(car.h), sinH = Math.sin(car.h);
-      const dx = x - car.x, dy = y - car.y;
+      const eye = dogMode ? 0.42 : FPV_EYE;
+      const near = dogMode ? 0.55 : FPV_NEAR;
+      const cosH = Math.cos(actor.h), sinH = Math.sin(actor.h);
+      const dx = x - actor.x, dy = y - actor.y;
       const r = -dx * sinH + dy * cosH;
       const fwd = dx * cosH + dy * sinH;
-      if (fwd <= FPV_NEAR) {
+      if (fwd <= near) {
         return { x: w / 2 + (r >= 0 ? w * 0.62 : -w * 0.62), y: horizon, behind: true };
       }
-      return { x: w / 2 + (r / fwd) * focal, y: horizon + ((FPV_EYE - 1.25) / fwd) * focal, behind: false };
+      return { x: w / 2 + (r / fwd) * focal, y: horizon + ((eye - (dogMode ? 0.4 : 1.15)) / fwd) * focal, behind: false };
     }
 
     render(game) {
@@ -375,12 +378,18 @@
         if (game.suspect) this.drawHeadlights(ctx, game.suspect);
         if (game.route && game.route.length > 1) this.drawRoute(ctx, game, time);
         this.drawParticles(ctx, game);
+        if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
         if (game.mode === 'shift' && game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
         if (game.suspect) {
           this.drawSuspectRing(ctx, game.suspect, time);
           this.drawCar(ctx, game.suspect, 'suspect', time);
         }
         this.drawCar(ctx, game.car, game.mode === 'police' ? 'police' : 'courier', time);
+        if (HD.animals) HD.animals.drawPlayer(ctx, game, time, zoom, rot);
+        ctx.restore();
+      } else if (game.state === 'menu') {
+        applyWorld();
+        if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
         ctx.restore();
       }
     }
@@ -388,7 +397,8 @@
     renderFPV(game) {
       const ctx = this.ctx;
       const { w, h, dpr } = this;
-      const car = game.car, time = game.time;
+      const dogMode = game.actor === 'dog' && !!game.dog;
+      const car = dogMode ? game.dog : game.car, time = game.time;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.globalAlpha = 1;
       ctx.lineJoin = 'round';
@@ -403,13 +413,16 @@
       const focal = Math.max(w * 0.56, h * 0.62);
       const cx = w / 2 + shakeX;
       const horizon = h * 0.44 + shakeY;
-      const EYE = FPV_EYE;
-      const NEAR = Math.min(1.9, Math.max(1.0, (focal * EYE / (h - horizon)) * 0.85));
+      const EYE = dogMode ? 0.42 : FPV_EYE;
+      const NEAR = dogMode
+        ? clamp((focal * EYE / (h - horizon)) * 0.85, 0.28, 0.9)
+        : Math.min(1.9, Math.max(1.0, (focal * EYE / (h - horizon)) * 0.85));
       const tanHalf = (w / 2 + 80) / focal;
       const sxs = (r, fwd) => cx + (r / fwd) * focal;
       const sys = (z, fwd) => horizon + ((EYE - z) / fwd) * focal;
       const HAZE_R = 58, HAZE_G = 74, HAZE_B = 78;
       const fogCss = (r, g, b, k) => `rgb(${Math.round(r + (HAZE_R - r) * k)},${Math.round(g + (HAZE_G - g) * k)},${Math.round(b + (HAZE_B - b) * k)})`;
+      const proj = { sxs, sys, focal, horizon, w, h, NEAR, fogCss };
 
       // ── Sky ──────────────────────────────────────────────────────────────
       const sky = ctx.createLinearGradient(0, 0, 0, horizon + 30);
@@ -806,6 +819,16 @@
         if (lat - p.radius > (Math.max(fwd, 0) + p.radius) * tanHalf) continue;
         visB.push(p);
       }
+      if (HD.animals) {
+        for (const a of HD.animals.list) {
+          const dx = a.x - camX, dy = a.y - camY;
+          const fwd = dx * cosH + dy * sinH;
+          if (fwd + 1.4 < NEAR || fwd - 1.4 > 130) continue;
+          const lat = Math.abs(-dx * sinH + dy * cosH);
+          if (lat - 1.4 > (Math.max(fwd, 0) + 1.4) * tanHalf) continue;
+          visB.push({ prop: 'animal', cx: a.x, cy: a.y, radius: 1.3, animal: a });
+        }
+      }
       const distOf = (b) => {
         const dx = b.cx - camX, dy = b.cy - camY;
         return dx * dx + dy * dy;
@@ -815,7 +838,7 @@
       // ── Ground shadows ───────────────────────────────────────────────────
       ctx.fillStyle = 'rgba(3, 8, 10, 0.30)';
       for (const b of visB) {
-        if (b.prop === 'fence') continue;
+        if (b.prop === 'fence' || b.prop === 'animal') continue;
         if (b.prop === 'tree') {
           const t = b.tree;
           const tdx = t.x - camX, tdy = t.y - camY;
@@ -842,6 +865,13 @@
       for (const b of visB) {
         if (b.prop === 'tree') { drawTreeProp(b.tree); continue; }
         if (b.prop === 'fence') { drawFenceSeg(b.seg); continue; }
+        if (b.prop === 'animal') {
+          const a = b.animal;
+          const adx = a.x - camX, ady = a.y - camY;
+          const aFwd = adx * cosH + ady * sinH;
+          if (aFwd > NEAR + 0.15 && HD.animals) HD.animals.drawFPVOne(ctx, a, -adx * sinH + ady * cosH, aFwd, proj);
+          continue;
+        }
         const bdx = b.cx - camX, bdy = b.cy - camY;
         const bFwd = bdx * cosH + bdy * sinH;
         const dist = Math.hypot(bdx, bdy);
@@ -1238,16 +1268,52 @@
       }
 
       // ── Headlight wash ───────────────────────────────────────────────────
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const poolY = horizon + (h - horizon) * 0.78;
-      const hl = ctx.createRadialGradient(cx, poolY, 0, cx, poolY, w * 0.44);
-      hl.addColorStop(0, 'rgba(255, 226, 168, 0.16)');
-      hl.addColorStop(0.5, 'rgba(255, 220, 150, 0.06)');
-      hl.addColorStop(1, 'rgba(255, 220, 150, 0)');
-      ctx.fillStyle = hl;
-      ctx.fillRect(0, horizon, w, h - horizon);
-      ctx.restore();
+      if (!dogMode) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const poolY = horizon + (h - horizon) * 0.78;
+        const hl = ctx.createRadialGradient(cx, poolY, 0, cx, poolY, w * 0.44);
+        hl.addColorStop(0, 'rgba(255, 226, 168, 0.16)');
+        hl.addColorStop(0.5, 'rgba(255, 220, 150, 0.06)');
+        hl.addColorStop(1, 'rgba(255, 220, 150, 0)');
+        ctx.fillStyle = hl;
+        ctx.fillRect(0, horizon, w, h - horizon);
+        ctx.restore();
+      }
+
+      if (dogMode) {
+        // ── First-person dog: floppy spaniel ears framing the bottom corners ──
+        ctx.save();
+        for (const side of [-1, 1]) {
+          const bx = side < 0 ? 0 : w;
+          ctx.fillStyle = '#8d3e25';
+          ctx.beginPath();
+          ctx.moveTo(bx, h + 4);
+          ctx.quadraticCurveTo(bx - side * w * 0.015, h - h * 0.2, bx - side * w * 0.17, h - h * 0.13);
+          ctx.quadraticCurveTo(bx - side * w * 0.32, h - h * 0.06, bx - side * w * 0.33, h + 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(48, 20, 10, 0.65)';
+          ctx.lineWidth = Math.max(2, w * 0.0018);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(214, 140, 96, 0.35)';
+          ctx.lineWidth = Math.max(1.5, w * 0.0012);
+          ctx.beginPath();
+          ctx.moveTo(bx - side * w * 0.06, h - h * 0.06);
+          ctx.quadraticCurveTo(bx - side * w * 0.12, h - h * 0.12, bx - side * w * 0.2, h - h * 0.11);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#f2ecdf';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5, h + h * 0.075, w * 0.15, h * 0.08, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#211917';
+        ctx.beginPath();
+        ctx.ellipse(w * 0.5, h - h * 0.008, w * 0.034, h * 0.024, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return;
+      }
 
       // ── Cockpit hood ─────────────────────────────────────────────────────
       const hoodH = Math.max(84, h * 0.16);
