@@ -39,7 +39,7 @@
       <span><kbd>V</kbd> FPV VIEW</span>
       <span><kbd>-</kbd><kbd>+</kbd> ZOOM · <kbd>0</kbd> RESET</span>
       <span><kbd>P</kbd> PAUSE</span>`,
-    offroadWarn: 'OFF ROAD · GRIP LOST', speedUnit: 'KM/H', openStreetMap: 'OPEN STREET MAP',
+    offroadWarn: 'OFF ROAD · LOOSE SURFACE', speedUnit: 'KM/H', openStreetMap: 'OPEN STREET MAP',
     pauseBtn: 'PAUSE', pauseTitle: 'PAUSED', btnResume: 'RESUME', btnRestart: 'RESTART', btnQuit: 'QUIT TO MENU',
     btnAgain: 'DRIVE AGAIN', btnPursuitAgain: 'PURSUIT AGAIN', btnRestartShift: 'RESTART SHIFT', btnRestartPursuit: 'RESTART PURSUIT',
     menuBack: 'MENU', overFinalScore: 'FINAL SCORE', overDistance: 'DISTANCE', overTopSpeed: 'TOP SPEED',
@@ -146,7 +146,7 @@
       <span><kbd>V</kbd> WIDOK FPV</span>
       <span><kbd>-</kbd><kbd>+</kbd> ZOOM · <kbd>0</kbd> RESET</span>
       <span><kbd>P</kbd> PAUZA</span>`,
-    offroadWarn: 'TEREN · UTRATA PRZYCZEPNOŚCI', speedUnit: 'KM/H', openStreetMap: 'OPENSTREETMAP',
+    offroadWarn: 'TEREN · LUŹNA NAWIERZCHNIA', speedUnit: 'KM/H', openStreetMap: 'OPENSTREETMAP',
     pauseBtn: 'PAUZA', pauseTitle: 'PAUZA', btnResume: 'WZNÓW', btnRestart: 'OD NOWA', btnQuit: 'WRÓĆ DO MENU',
     btnAgain: 'JEDŹ ZNÓW', btnPursuitAgain: 'ŚCIGAJ ZNÓW', btnRestartShift: 'OD NOWA ZMIANA', btnRestartPursuit: 'OD NOWA POŚCIG',
     menuBack: 'MENU', overFinalScore: 'WYNIK KOŃCOWY', overDistance: 'DYSTANS', overTopSpeed: 'NAJWIĘKSZA PRĘDKOŚĆ',

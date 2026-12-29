@@ -115,9 +115,11 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `M` | Mute / unmute |
 | `Enter` | Start shift / resume / restart |
 
-Touch devices get on-screen steering, brake, drift and gas buttons. Driving on
-pavement, grass or courtyards cuts grip and speed; buildings are solid and the
-edge of the playable area turns you back. Sound is procedural WebAudio — engine,
+Touch devices get on-screen steering, brake, drift and gas buttons. Off-road
+driving (grass, courtyards, parks) is only slightly slower than tarmac — mostly
+extra drag, with no hard low speed cap — so you can cut across town freely like
+in a Horizon game; buildings are solid and the edge of the playable area turns
+you back. Sound is procedural WebAudio — engine,
 tyre noise, chimes, countdown beeps, an original looping cozy town theme
 (MapleStory-inspired but composed for this game), two more original tracks
 (`Dusk Ride` — a mellow evening loop, `Pixel Dash` — an upbeat chiptune) and an

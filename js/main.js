@@ -250,7 +250,7 @@
       const targetZoom = zoomBase() * (5.4 - 1.4 * clamp(actor.speed / activeMax(), 0, 1)) * activeZoom();
       game.cam.zoom = damp(game.cam.zoom, targetZoom, 2.3, dt);
       clampCameraToTown();
-      const targetShake = game.actor === 'car' && actor.offroad ? clamp(actor.speed * 0.08, 0.3, 2.2) : 0;
+      const targetShake = game.actor === 'car' && actor.offroad ? clamp(actor.speed * 0.022, 0.1, 0.65) : 0;
       game.shake = game.shake > targetShake ? Math.max(targetShake, game.shake - dt * 32) : damp(game.shake, targetShake, 6, dt);
     };
 
@@ -594,15 +594,17 @@
       // naturally slows into bends instead of snapping round at full speed.
       if (thr && steerAmt > 0.05) accel *= 1 - Math.min(0.45, steerAmt * 0.55);
       let drag = 0.42 + 0.092 * Math.abs(vf) + steerAmt * Math.abs(vf) * 0.055 + steerAmt * 1.4;
-      if (!onRoad) { accel *= 0.5; drag *= 2.15; }
+      // Off-road is only a light penalty (Horizon-style): grass, courtyards and
+      // parks are slower mostly through drag, not a hard speed cap.
+      if (!onRoad) { accel *= 0.86; drag *= 1.22; }
       vf += accel * dt;
       const dv = drag * dt;
       vf = Math.abs(vf) <= dv ? 0 : vf - Math.sign(vf) * dv;
-      const cap = onRoad ? C.MAX_SPEED : 11.5;
-      if (vf > cap) vf = Math.max(cap, vf - 28 * dt);
+      const cap = onRoad ? C.MAX_SPEED : C.MAX_SPEED * 0.9;
+      if (vf > cap) vf = Math.max(cap, vf - 24 * dt);
       if (vf < -11.5) vf = Math.min(-11.5, vf + 28 * dt);
 
-      const grip = k.hand ? 1.1 : onRoad ? 9.4 : 5.2;
+      const grip = k.hand ? 1.1 : onRoad ? 9.4 : 7.0;
       vr *= Math.exp(-grip * dt);
 
       car.vx = c * vf + rx * vr;
