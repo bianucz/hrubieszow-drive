@@ -452,6 +452,31 @@ kbd {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.street.pulse { animation: streetPulse 1.7s ease-out; }
+@keyframes streetPulse {
+  0% { color: var(--amber); text-shadow: 0 0 14px rgba(255, 200, 87, 0.9); }
+  100% { color: #e2e6de; text-shadow: none; }
+}
+.passing {
+  margin-top: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--amber);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.22s ease, transform 0.22s ease, max-height 0.22s ease;
+}
+.passing.show {
+  max-height: 16px;
+  opacity: 1;
+  transform: none;
+}
 
 /* Minimap */
 .minimap-card {

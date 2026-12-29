@@ -111,8 +111,28 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 
 Touch devices get on-screen steering, brake, drift and gas buttons. Driving on
 pavement, grass or courtyards cuts grip and speed; buildings are solid and the
-edge of the playable area turns you back. Sound is procedural WebAudio (engine,
-tyre noise, chimes, countdown beeps) — there are no audio files.
+edge of the playable area turns you back. Sound is procedural WebAudio — engine,
+tyre noise, chimes, countdown beeps, an original looping cozy town theme
+(MapleStory-inspired but composed for this game) and ambient environment
+sounds: neighbourhood dogs barking, passing cars, rare car horns and pedestrians
+chattering. There are no audio files.
+
+**Reading the map while driving.** Road names and building/landmark labels are
+dim by default. The street you are on and any building you are passing light up
+in bright amber pills (with a soft pulse), and the speed card adds a small line —
+`NOW ON · ul. Piłsudskiego` or `PASSING · Poczta Polska` — with a soft chime and
+a brief highlight on the street name whenever you enter a new road. Zoom the map
+in/out as usual; highlighted labels stay readable even at low zoom.
+
+**City life.** Around 30 pedestrians walk the pavements, courtyards and roads
+(some pause and turn to look when Biscuit trots up; they sidestep a fast car) and
+five ambient cars follow the real road graph with headlights, brake lights and
+horns, yielding to the player and stopping at red lights. **Traffic lights exist
+only at the two junctions where Hrubieszów really has signals** — checked against
+OpenStreetMap `traffic_signals` nodes and local news: Piłsudskiego / Mickiewicza
+/ Ludna and Piłsudskiego / Staszica / Leśmiana. Each junction has four approach
+poles with a realistic red → red+amber → green cycle (green 7 s, amber 2 s, all-red
+1 s, then the cross street for 6 s), visible top-down and in FPV.
 
 ## How it is put together
 
@@ -123,8 +143,9 @@ tyre noise, chimes, countdown beeps) — there are no audio files.
 | [js/world.js](js/world.js) | Decodes `map-data.js`, builds the road graph, A* routing, nearest-road lookup, building collision grid |
 | [js/gfx.js](js/gfx.js) | Main canvas renderer: top-down map with pseudo-3D buildings, labels, route, markers, car, lights, skid marks — plus the perspective first-person (FPV) renderer (`renderFPV`) |
 | [js/animals.js](js/animals.js) | Ambient cats, dogs, squirrels, pigeons, butterflies and hedgehogs, plus Biscuit the Cavalier King Charles Spaniel (top-down + FPV sprites) |
+| [js/city.js](js/city.js) | Pedestrians, ambient traffic, and the two real signalised junctions (top-down + FPV) |
 | [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow, animal dots and home marker |
-| [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes |
+| [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes, looping background music, ambient barks/cars/horns/chatter |
 | [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
 | [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads; includes per-building height + type metadata |
 | [tools/build_map.py](tools/build_map.py) | Reproducible OSM → `data/map-data.js` generator: roads, land-use, building footprints with height/kind styles |

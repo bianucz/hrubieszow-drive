@@ -15,6 +15,7 @@
     const gfx = HD.createGfx($('game'));
     const minimap = HD.createMinimap($('minimap'));
     const animals = (HD.animals = new HD.Animals());
+    const city = (HD.city = new HD.City());
 
     const el = {
       app,
@@ -26,7 +27,7 @@
       scoreLabel: $('score-label'), deliveriesLabel: $('deliveries-label'),
       score: $('score'), deliveries: $('deliveries'),
       speed: $('speed'), gear: $('gear'), speedFill: $('speed-fill'), street: $('street'), speedCard: $('speed-card'),
-      odo: $('odo'), minimapCard: $('minimap-card'),
+      odo: $('odo'), minimapCard: $('minimap-card'), passing: $('passing'),
       offroad: $('offroad-warn'), hint: $('controls-hint'), toast: $('toast'),
       targetBadge: $('target-badge'), tbTag: $('tb-tag'), tbName: $('tb-name'), tbDist: $('tb-dist'),
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
@@ -84,6 +85,8 @@
       skids: [], particles: [], bursts: [],
       stats: { distance: 0, topSpeed: 0 },
       _badgeOff: null, _offroadShown: false, _low: false,
+      _pass: { road: '', building: '', until: 0 },
+      amb: { barkAt: 2.5, carAt: 4, chatAt: 4, hornAt: 12 },
     };
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const DOG_MAX = 16.5;
@@ -1234,6 +1237,96 @@
       }
     }
 
+    function showPassing(text) {
+      const pass = game._pass || (game._pass = { road: '', building: '', until: 0 });
+      pass.until = game.time + 2.8;
+      if (!el.passing) return;
+      el.passing.textContent = text;
+      el.passing.classList.remove('show');
+      void el.passing.offsetWidth;
+      el.passing.classList.add('show');
+    }
+
+    function updatePassing() {
+      const actor = activeActor();
+      if (!actor) return;
+      const pass = game._pass || (game._pass = { road: '', building: '', until: 0 });
+      const near = W.nearestRoad(actor.x, actor.y, 1);
+      const onRoad = near && near.d <= Math.max(12, C.ROAD_WIDTHS[near.cls] / 2 + 6);
+      const roadName = onRoad && near.name ? near.name : '';
+      if (roadName && roadName !== pass.road) {
+        pass.road = roadName;
+        showPassing(`NOW ON · ${roadDisplayName(roadName)}`);
+        el.street.classList.remove('pulse');
+        void el.street.offsetWidth;
+        el.street.classList.add('pulse');
+        if (sound.passTone) sound.passTone();
+      } else if (!roadName) {
+        pass.road = '';
+      }
+      let best = null, bd = 1e9;
+      for (const l of gfx.buildingLabels) {
+        const rad = l.rank === 2 ? 36 : l.rank === 1 ? 30 : 24;
+        const d = Math.hypot(l.x - actor.x, l.y - actor.y);
+        if (d < rad && d < bd) { bd = d; best = l; }
+      }
+      if (best) {
+        const key = `${best.name}|${best.x.toFixed(1)}`;
+        if (key !== pass.building) {
+          pass.building = key;
+          showPassing(`PASSING · ${best.name.toUpperCase()}`);
+          if (sound.passTone) sound.passTone();
+        }
+      } else if (pass.building) {
+        pass.building = '';
+      }
+      if (pass.until && game.time >= pass.until) {
+        pass.until = 0;
+        if (el.passing) el.passing.classList.remove('show');
+      }
+    }
+
+    function updateAmbientSound(dt) {
+      const amb = game.amb || (game.amb = { barkAt: 2.5, carAt: 4, chatAt: 4, hornAt: 12 });
+      const actor = activeActor();
+      if (!actor) return;
+      amb.barkAt -= dt;
+      if (amb.barkAt <= 0) {
+        amb.barkAt = 4 + Math.random() * 8;
+        let best = null, bd = 1e9;
+        for (const a of animals.list) {
+          if (a.species !== 'dog') continue;
+          const d = Math.hypot(a.x - actor.x, a.y - actor.y);
+          if (d < bd) { bd = d; best = a; }
+        }
+        if (best && bd < 90) {
+          const vol = clamp(1 - bd / 95, 0.16, 1) * 0.6;
+          const pitch = best.variant === 'corgi' ? 1.35 : best.variant === 'chocolate' ? 0.85 : 1.05;
+          sound.ambientBark(vol, pitch);
+        } else if (Math.random() < 0.55) {
+          sound.ambientBark(0.12 + Math.random() * 0.1, 0.9 + Math.random() * 0.45);
+        }
+      }
+      amb.carAt -= dt;
+      if (amb.carAt <= 0) {
+        amb.carAt = 6 + Math.random() * 9;
+        sound.passingCar(0.3 + Math.random() * 0.28);
+      }
+      amb.chatAt -= dt;
+      if (amb.chatAt <= 0) {
+        amb.chatAt = 4.5 + Math.random() * 7;
+        const nearP = city.nearestPed(actor.x, actor.y);
+        if (nearP && nearP.d < 34) {
+          sound.chatter(clamp(1 - nearP.d / 40, 0.2, 1) * 0.62);
+        }
+      }
+      amb.hornAt -= dt;
+      if (amb.hornAt <= 0) {
+        amb.hornAt = 18 + Math.random() * 26;
+        if (Math.random() < 0.6) sound.horn(0.24 + Math.random() * 0.2);
+      }
+    }
+
     function updateBadge() {
       const show = game.state === 'playing' && (game.mode === 'shift' || game.mode === 'police') && game.targetPlace;
       if (!show) { hideBadge(); return; }
@@ -1316,6 +1409,8 @@
       clearTimeout(hintTimer);
       hideToast();
       hideBadge();
+      if (el.passing) el.passing.classList.remove('show');
+      game._pass = { road: '', building: '', until: 0 };
       attractT = 0;
       snapAttractCamera();
       updateBestUi();
@@ -1359,6 +1454,10 @@
       game._lastX = car.x; game._lastY = car.y;
       game._skidPrev = null; game._dustAcc = 0; game._routeTimer = 0; game._lastTick = null;
       game._crashAt = -10; game._edgeAt = -10;
+      game._pass = { road: '', building: '', until: 0 };
+      if (el.passing) el.passing.classList.remove('show');
+      game.amb = { barkAt: 2 + Math.random() * 2, carAt: 3 + Math.random() * 4, chatAt: 3 + Math.random() * 3, hornAt: 12 + Math.random() * 12 };
+      city.time = game.time;
 
       el.offroad.classList.remove('show');
       el.speedCard.classList.remove('warn');
@@ -1545,6 +1644,8 @@
       if (game.skids.length > 900) game.skids.splice(0, game.skids.length - 900);
       updateCamera(dt);
       updateHudLive();
+      updatePassing();
+      updateAmbientSound(dt);
       updateBadge();
 
       if (game.actor === 'dog') {
@@ -1573,6 +1674,7 @@
       } else if (game.state === 'playing') {
         updatePlaying(dt);
         animals.update(dt, game);
+        city.update(dt, game);
       }
       gfx.render(game);
       if (game.state !== 'menu') minimap.draw(game);
@@ -1696,7 +1798,7 @@
     bindClick(el.btnOverMenu, () => showMenu());
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, zoom: () => zoomMult, view: () => viewMode, animals };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, zoom: () => zoomMult, view: () => viewMode, animals, city };
     updateSoundButton();
     updateCamButton();
     updateViewButton();

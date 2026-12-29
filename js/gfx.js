@@ -363,7 +363,7 @@
       this.drawHomeGround(ctx, view);
       this.drawBuildings(ctx, visible, rot, zoom);
       this.drawHomeTrees(ctx, view, zoom);
-      this.drawLabels(ctx, view, zoom, rot);
+      this.drawLabels(ctx, view, zoom, rot, game);
       this.drawRefs(ctx, view, zoom, rot);
       ctx.restore();
 
@@ -378,6 +378,7 @@
         if (game.suspect) this.drawHeadlights(ctx, game.suspect);
         if (game.route && game.route.length > 1) this.drawRoute(ctx, game, time);
         this.drawParticles(ctx, game);
+        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
         if (game.mode === 'shift' && game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
         if (game.suspect) {
@@ -389,6 +390,7 @@
         ctx.restore();
       } else if (game.state === 'menu') {
         applyWorld();
+        if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
         ctx.restore();
       }
@@ -829,6 +831,25 @@
           visB.push({ prop: 'animal', cx: a.x, cy: a.y, radius: 1.3, animal: a });
         }
       }
+      if (HD.city) {
+        const pushCity = (kind, obj, radius, maxDist) => {
+          const dx = obj.x - camX, dy = obj.y - camY;
+          const fwd = dx * cosH + dy * sinH;
+          if (fwd + radius < NEAR || fwd - radius > maxDist) return;
+          const lat = Math.abs(-dx * sinH + dy * cosH);
+          if (lat - radius > (Math.max(fwd, 0) + radius) * tanHalf) return;
+          visB.push({ prop: 'city', kind, obj, cx: obj.x, cy: obj.y, radius });
+        };
+        for (const p of HD.city.peds) pushCity('ped', p, 1.2, 110);
+        for (const c of HD.city.cars) if (c.route) pushCity('car', c, 3.2, 165);
+        const st = HD.signalStateAt ? HD.signalStateAt(time) : null;
+        for (const g of HD.city.signals) {
+          for (const pole of g.poles) {
+            const obj = { x: pole.x, y: pole.y, group: pole.group, dir: pole.dir, _state: st ? st[pole.group] : 'red' };
+            pushCity('signal', obj, 2.2, 170);
+          }
+        }
+      }
       const distOf = (b) => {
         const dx = b.cx - camX, dy = b.cy - camY;
         return dx * dx + dy * dy;
@@ -838,7 +859,7 @@
       // ── Ground shadows ───────────────────────────────────────────────────
       ctx.fillStyle = 'rgba(3, 8, 10, 0.30)';
       for (const b of visB) {
-        if (b.prop === 'fence' || b.prop === 'animal') continue;
+        if (b.prop === 'fence' || b.prop === 'animal' || b.prop === 'city') continue;
         if (b.prop === 'tree') {
           const t = b.tree;
           const tdx = t.x - camX, tdy = t.y - camY;
@@ -870,6 +891,12 @@
           const adx = a.x - camX, ady = a.y - camY;
           const aFwd = adx * cosH + ady * sinH;
           if (aFwd > NEAR + 0.15 && HD.animals) HD.animals.drawFPVOne(ctx, a, -adx * sinH + ady * cosH, aFwd, proj);
+          continue;
+        }
+        if (b.prop === 'city') {
+          const cdx = b.obj.x - camX, cdy = b.obj.y - camY;
+          const cFwd = cdx * cosH + cdy * sinH;
+          if (cFwd > NEAR + 0.15 && HD.city) HD.city.drawFPVOne(ctx, b.kind, b.obj, -cdx * sinH + cdy * cosH, cFwd, proj);
           continue;
         }
         const bdx = b.cx - camX, bdy = b.cy - camY;
@@ -1416,24 +1443,46 @@
       const labels = this.buildingLabels;
       if (!labels || !labels.length) return;
       const cam = game.cam, w = this.w, h = this.h;
+      const dogOn = game.actor === 'dog' && !!game.dog;
+      const actor = dogOn ? game.dog : game.car;
+      const pulse = 0.5 + 0.5 * Math.sin(game.time * 4.5);
       const shown = [];
       for (let i = 0; i < labels.length; i++) {
         const l = labels[i];
-        const minZoom = l.rank === 2 ? 0.15 : l.rank === 1 ? 1.2 : 2.4;
-        if (zoom < minZoom) continue;
+        const rad = l.rank === 2 ? 36 : l.rank === 1 ? 30 : 24;
+        const dist = actor ? Math.hypot(l.x - actor.x, l.y - actor.y) : 1e9;
+        const hot = dist < rad;
+        if (!hot) {
+          const minZoom = l.rank === 2 ? 0.15 : l.rank === 1 ? 1.2 : 2.4;
+          if (zoom < minZoom) continue;
+        }
         const s = this.worldToScreen(l.x, l.y, cam);
-        if (s.x < -120 || s.x > w + 120 || s.y < -40 || s.y > h + 40) continue;
-        shown.push({ l, s, i });
+        if (s.x < -160 || s.x > w + 160 || s.y < -60 || s.y > h + 60) continue;
+        shown.push({ l, s, i, hot });
       }
       if (!shown.length) return;
-      shown.sort((a, b) => b.l.rank - a.l.rank || a.i - b.i);
+      shown.sort((a, b) => (b.hot ? 1 : 0) - (a.hot ? 1 : 0) || b.l.rank - a.l.rank || a.i - b.i);
       const placed = [];
       ctx.save();
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      for (const { l, s } of shown) {
+      for (const { l, s, hot } of shown) {
         let font, padX, hgt, dot, bg, border, txtCol;
-        if (l.rank === 2) {
+        if (hot) {
+          if (l.rank === 2) {
+            font = '800 15px "Barlow Condensed", "Arial Narrow", sans-serif';
+            padX = 9; hgt = 23; dot = 5.5;
+          } else if (l.rank === 1) {
+            font = '800 12.5px Manrope, "Avenir Next", sans-serif';
+            padX = 8; hgt = 20; dot = 5;
+          } else {
+            font = '700 11.5px Manrope, "Avenir Next", sans-serif';
+            padX = 7; hgt = 18; dot = 4.5;
+          }
+          bg = 'rgba(26, 20, 7, 0.93)';
+          border = hexA('#ffc857', 0.88);
+          txtCol = '#fff4d8';
+        } else if (l.rank === 2) {
           font = '800 14px "Barlow Condensed", "Arial Narrow", sans-serif';
           padX = 7; hgt = 20; dot = 5;
           bg = 'rgba(7,15,17,0.8)'; border = hexA(l.color, 0.4); txtCol = '#f4f1e6';
@@ -1459,21 +1508,35 @@
         }
         if (overlap) continue;
         placed.push(rect);
-        rr(ctx, x, y, boxW, hgt, l.rank === 2 ? 5 : 4);
+        ctx.save();
+        if (!hot) ctx.globalAlpha = 0.42;
+        if (hot) {
+          ctx.shadowColor = 'rgba(255, 200, 87, 0.55)';
+          ctx.shadowBlur = 10 + pulse * 6;
+        }
+        rr(ctx, x, y, boxW, hgt, hot ? 6 : l.rank === 2 ? 5 : 4);
         ctx.fillStyle = bg;
         ctx.fill();
+        ctx.shadowBlur = 0;
         if (border) {
           ctx.strokeStyle = border;
-          ctx.lineWidth = 1;
+          ctx.lineWidth = hot ? 1.5 : 1;
+          ctx.stroke();
+        }
+        if (hot) {
+          ctx.strokeStyle = `rgba(255, 200, 87, ${0.18 + 0.22 * pulse})`;
+          ctx.lineWidth = 1.2;
+          rr(ctx, x - 4, y - 4, boxW + 8, hgt + 8, 8);
           ctx.stroke();
         }
         const cy = y + hgt / 2;
-        ctx.fillStyle = l.color;
+        ctx.fillStyle = hot ? '#ffc857' : l.color;
         ctx.beginPath();
         ctx.arc(x + padX + dot / 2, cy, dot / 2, 0, TAU);
         ctx.fill();
         ctx.fillStyle = txtCol;
         ctx.fillText(text, x + padX + dot + 4, cy + (l.rank === 2 ? 0.5 : 0.3));
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -1912,19 +1975,33 @@
       ctx.restore();
     }
 
-    drawLabels(ctx, view, zoom, camRot) {
+    drawLabels(ctx, view, zoom, camRot, game) {
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
+      const dogOn = game && game.actor === 'dog' && !!game.dog;
+      const actor = game ? (dogOn ? game.dog : game.car) : null;
+      const near = actor ? W.nearestRoad(actor.x, actor.y, 1) : null;
+      const onRoad = near && near.d <= Math.max(12, C.ROAD_WIDTHS[near.cls] / 2 + 6);
+      const curRoad = onRoad ? near.name : '';
+      const time = game ? game.time : 0;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 5);
       for (const l of this.labels) {
         if (l.x < view.x1 - 100 || l.x > view.x2 + 100 || l.y < view.y1 - 40 || l.y > view.y2 + 40) continue;
         const minor = l.cls >= 3;
-        if (minor && zoom < 2.3) continue;
-        if (/^Rondo\b/i.test(l.name) && l.cls >= 2 && zoom < 2.2) continue;
-        const size = l.cls <= 1 ? 11.2 : l.cls === 2 ? 10.2 : 9.4;
-        const weight = l.cls <= 2 ? 800 : 700;
-        const fill = l.cls <= 1 ? 'rgba(233,220,188,0.88)' : l.cls === 2 ? 'rgba(196,208,200,0.76)' : 'rgba(154,173,168,0.7)';
+        const dist = actor ? Math.hypot(l.x - actor.x, l.y - actor.y) : 1e9;
+        const sameRoad = !!curRoad && l.name === curRoad;
+        const hot = sameRoad || dist < 46;
+        if (!hot && minor && zoom < 2.3) continue;
+        if (!hot && /^Rondo\b/i.test(l.name) && l.cls >= 2 && zoom < 2.2) continue;
+        if (hot && zoom < 0.25) continue;
+        const baseSize = l.cls <= 1 ? 11.2 : l.cls === 2 ? 10.2 : 9.4;
+        const size = hot ? baseSize + (sameRoad ? 2.4 : 1.5) : baseSize;
+        const weight = l.cls <= 2 || hot ? 800 : 700;
+        const fill = hot
+          ? (sameRoad ? '#ffe4a4' : '#f6eedb')
+          : l.cls <= 1 ? 'rgba(233,220,188,0.42)' : l.cls === 2 ? 'rgba(196,208,200,0.34)' : 'rgba(154,173,168,0.3)';
         const text = l.cls <= 2 ? l.name.toUpperCase() : l.name;
         let a = l.ang + camRot;
         a = Math.atan2(Math.sin(a), Math.cos(a));
@@ -1935,11 +2012,36 @@
         ctx.rotate(a - camRot);
         ctx.scale(1 / zoom, 1 / zoom);
         ctx.font = `${weight} ${size}px Manrope, "Avenir Next", sans-serif`;
-        ctx.strokeStyle = 'rgba(7, 15, 17, 0.9)';
-        ctx.lineWidth = 3.4;
-        ctx.strokeText(text, 0, 0, 190);
-        ctx.fillStyle = fill;
-        ctx.fillText(text, 0, 0, 190);
+        if (hot) {
+          const tw = ctx.measureText(text).width;
+          ctx.save();
+          ctx.shadowColor = 'rgba(255, 200, 87, 0.5)';
+          ctx.shadowBlur = sameRoad ? 10 + pulse * 6 : 6;
+          rr(ctx, -tw / 2 - 8, -10.5, tw + 16, 21, 5.5);
+          ctx.fillStyle = 'rgba(10, 16, 18, 0.86)';
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.strokeStyle = sameRoad ? hexA('#ffc857', 0.85) : `rgba(255, 214, 140, ${0.35 + 0.25 * pulse})`;
+          ctx.lineWidth = sameRoad ? 1.4 : 1;
+          ctx.stroke();
+          ctx.restore();
+          // little leading marker
+          ctx.fillStyle = sameRoad ? '#ffc857' : '#ffe0a3';
+          ctx.beginPath();
+          ctx.moveTo(-tw / 2 - 16, 0);
+          ctx.lineTo(-tw / 2 - 9, -4);
+          ctx.lineTo(-tw / 2 - 9, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = fill;
+          ctx.fillText(text, 0, 0, 190);
+        } else {
+          ctx.strokeStyle = 'rgba(7, 15, 17, 0.75)';
+          ctx.lineWidth = 2.8;
+          ctx.strokeText(text, 0, 0, 190);
+          ctx.fillStyle = fill;
+          ctx.fillText(text, 0, 0, 190);
+        }
         ctx.restore();
       }
       ctx.restore();
