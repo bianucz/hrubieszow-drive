@@ -56,6 +56,18 @@
     const v = Math.sin(n) * 43758.5453;
     return v - Math.floor(v);
   }
+  // Environment: slow time-of-day cycle + weather wetness, shared by both renderers.
+  function envState(game) {
+    const tod = game && typeof game.tod === 'number' ? game.tod : 0.58;
+    const light = clamp(Math.cos((tod - 0.25) * TAU) * 0.5 + 0.5, 0, 1);
+    const night = 1 - light;
+    const dd = Math.min(Math.abs(tod - 0.5), Math.abs(tod - 0.5 + 1), Math.abs(tod - 0.5 - 1));
+    const dusk = clamp(1 - dd / 0.16, 0, 1);
+    const rain = clamp((game && game.rain) || 0, 0, 1);
+    return { tod, light, night, dusk, rain };
+  }
+  const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const css3 = (c, a = 1) => a >= 1 ? `rgb(${Math.round(clamp(c[0], 0, 255))},${Math.round(clamp(c[1], 0, 255))},${Math.round(clamp(c[2], 0, 255))})` : `rgba(${Math.round(clamp(c[0], 0, 255))},${Math.round(clamp(c[1], 0, 255))},${Math.round(clamp(c[2], 0, 255))},${a})`;
   const ROAD_CASING = '#081114';
   const ROAD_FILLS = ['#4c5653', '#434e4e', '#3b4648', '#313c3e', '#2b3638'];
 
@@ -291,7 +303,52 @@
           });
         }
       }
+      // Street lamps sampled along the road network (deterministic, cached once).
+      this.lamps = [];
+      {
+        let k = 0;
+        for (const r of W.roads) {
+          k++;
+          if (r.cls > 2 && k % 3 !== 0) continue;
+          const flat = r.flat;
+          const half = C.ROAD_WIDTHS[r.cls] / 2 + 1.05;
+          let dist = 0, next = 8 + (k % 5) * 4;
+          for (let i = 0; i < flat.length - 2; i += 2) {
+            const x1 = flat[i] / W.S, y1 = flat[i + 1] / W.S;
+            const x2 = flat[i + 2] / W.S, y2 = flat[i + 3] / W.S;
+            const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+            if (len < 0.05) continue;
+            while (next <= dist + len) {
+              const t = (next - dist) / len;
+              const bx = x1 + dx * t, by = y1 + dy * t;
+              const ux = dx / len, uy = dy / len;
+              const side = this.lamps.length % 2 ? 1 : -1;
+              let lx = bx - uy * side * half, ly = by + ux * side * half;
+              if (W.hitsBuildingCircle(lx, ly, 0.35)) { lx = bx + uy * side * half; ly = by - ux * side * half; }
+              if (!W.hitsBuildingCircle(lx, ly, 0.3)) {
+                this.lamps.push({ x: lx, y: ly, h: Math.atan2(uy, ux), phase: (this.lamps.length * 1.73) % 6.28 });
+              }
+              next += 31 + (k % 3) * 4;
+            }
+            dist += len;
+          }
+        }
+      }
       this._vis = [];
+    }
+
+    _makeGlowSprite() {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      grad.addColorStop(0, 'rgba(255, 232, 178, 0.95)');
+      grad.addColorStop(0.16, 'rgba(255, 210, 140, 0.6)');
+      grad.addColorStop(0.42, 'rgba(255, 186, 108, 0.22)');
+      grad.addColorStop(1, 'rgba(255, 170, 90, 0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+      this._lampGlow = c;
     }
 
     resize() {
@@ -367,11 +424,17 @@
       this.drawRefs(ctx, view, zoom, rot);
       ctx.restore();
 
+      // Time-of-day / weather grade over the map, then labels stay bright on top.
+      const env = envState(game);
+      this.drawAtmosphereTop(ctx, game, env, w, h);
+
       // Building labels in screen space: upright and constant size at any zoom.
       this.drawBuildingLabels(ctx, game, zoom);
 
       if (game.state !== 'menu' && game.car) {
         applyWorld();
+        this.drawLampsTop(ctx, game, view, env);
+        this.drawRainGround(ctx, game, env);
         this.drawSkids(ctx, game, time);
         this.drawBursts(ctx, game, time);
         this.drawHeadlights(ctx, game.car);
@@ -391,10 +454,13 @@
         ctx.restore();
       } else if (game.state === 'menu') {
         applyWorld();
+        this.drawLampsTop(ctx, game, view, env);
         if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
         ctx.restore();
       }
+      // Screen-space rain / drifting weather wisps over everything on the canvas.
+      this.drawWeatherTop(ctx, game, time, w, h, env);
     }
 
     renderFPV(game) {
@@ -421,31 +487,59 @@
         ? clamp((focal * EYE / (h - horizon)) * 0.85, 0.28, 0.9)
         : Math.min(1.9, Math.max(1.0, (focal * EYE / (h - horizon)) * 0.85));
       const tanHalf = (w / 2 + 80) / focal;
+      const env = envState(game);
+      const { light, night, dusk, rain } = env;
       const sxs = (r, fwd) => cx + (r / fwd) * focal;
       const sys = (z, fwd) => horizon + ((EYE - z) / fwd) * focal;
-      const HAZE_R = 58, HAZE_G = 74, HAZE_B = 78;
+      const hzCol = mix3(mix3([58, 74, 78], [168, 190, 204], light * 0.85), [96, 110, 118], rain * 0.7);
+      const HAZE_R = hzCol[0], HAZE_G = hzCol[1], HAZE_B = hzCol[2];
       const fogCss = (r, g, b, k) => `rgb(${Math.round(r + (HAZE_R - r) * k)},${Math.round(g + (HAZE_G - g) * k)},${Math.round(b + (HAZE_B - b) * k)})`;
       const proj = { sxs, sys, focal, horizon, w, h, NEAR, fogCss };
 
-      // ── Sky ──────────────────────────────────────────────────────────────
+      // ── Sky (time of day + weather) ──────────────────────────────────────
+      const skyNight = [[3, 7, 15], [7, 17, 30], [17, 29, 44], [34, 45, 58]];
+      const skyDay = [[30, 84, 136], [66, 124, 170], [146, 188, 214], [226, 228, 214]];
+      const skyDusk = [[4, 16, 26], [11, 33, 48], [38, 59, 67], [140, 92, 59]];
+      const skyRain = [[48, 60, 70], [66, 80, 92], [92, 106, 116], [126, 136, 140]];
+      let skyCols = skyNight.map((c, i) => mix3(c, skyDay[i], light * 0.92));
+      skyCols = skyCols.map((c, i) => mix3(c, skyDusk[i], dusk * (i >= 2 ? 0.85 : 0.5)));
+      skyCols = skyCols.map((c, i) => mix3(c, skyRain[i], rain * 0.78));
       const sky = ctx.createLinearGradient(0, 0, 0, horizon + 30);
-      sky.addColorStop(0, '#04101a');
-      sky.addColorStop(0.4, '#0b2130');
-      sky.addColorStop(0.74, '#263b43');
-      sky.addColorStop(1, '#8a5c3b');
+      sky.addColorStop(0, css3(skyCols[0]));
+      sky.addColorStop(0.4, css3(skyCols[1]));
+      sky.addColorStop(0.74, css3(skyCols[2]));
+      sky.addColorStop(1, css3(skyCols[3]));
       ctx.fillStyle = sky;
       ctx.fillRect(0, 0, w, horizon + 30);
-      ctx.fillStyle = 'rgba(220, 238, 240, 0.55)';
-      for (let i = 0; i < 42; i++) {
-        const sxp = hash01(i * 3.17 + 0.7) * w;
-        const syp = hash01(i * 7.31 + 1.9) * horizon * 0.62;
-        const sz = hash01(i * 5.51) > 0.72 ? 1.4 : 0.9;
-        ctx.globalAlpha = 0.25 + 0.5 * hash01(i * 11.3);
-        ctx.fillRect(sxp, syp, sz, sz);
+      // Stars and moon fade in with night / hide in rain.
+      const starA = clamp(night * 1.28 - 0.16, 0, 1) * (1 - rain * 0.88);
+      if (starA > 0.02) {
+        ctx.fillStyle = '#dcecec';
+        for (let i = 0; i < 58; i++) {
+          const sxp = hash01(i * 3.17 + 0.7) * w;
+          const syp = hash01(i * 7.31 + 1.9) * horizon * 0.68;
+          const sz = hash01(i * 5.51) > 0.78 ? 1.7 : 0.9;
+          ctx.globalAlpha = (0.25 + 0.65 * hash01(i * 11.3)) * starA;
+          ctx.fillRect(sxp, syp, sz, sz);
+        }
+        ctx.globalAlpha = 1;
+        if (night > 0.45 && rain < 0.55) {
+          const ma = clamp((night - 0.4) * 2.2, 0, 1) * (1 - rain * 0.6);
+          const mx = w * 0.78, my = horizon * 0.28;
+          const mg = ctx.createRadialGradient(mx, my, 0, mx, my, 90);
+          mg.addColorStop(0, `rgba(220, 232, 240, ${0.16 * ma})`);
+          mg.addColorStop(1, 'rgba(220, 232, 240, 0)');
+          ctx.fillStyle = mg;
+          ctx.beginPath(); ctx.arc(mx, my, 90, 0, TAU); ctx.fill();
+          ctx.fillStyle = `rgba(232, 238, 240, ${0.9 * ma})`;
+          ctx.beginPath(); ctx.arc(mx, my, 16, 0, TAU); ctx.fill();
+          ctx.fillStyle = `rgba(190, 200, 210, ${0.35 * ma})`;
+          ctx.beginPath(); ctx.arc(mx - 4, my + 3, 13, 0, TAU); ctx.fill();
+        }
       }
-      ctx.globalAlpha = 1;
       // Distant skyline silhouette along the horizon.
-      ctx.fillStyle = '#0c1f26';
+      const skylineCol = mix3(mix3([10, 26, 33], [118, 148, 166], light * 0.55), [62, 74, 82], rain * 0.55);
+      ctx.fillStyle = css3(skylineCol);
       ctx.beginPath();
       ctx.moveTo(0, horizon + 2);
       const step = Math.max(10, w / 70);
@@ -457,18 +551,25 @@
       ctx.lineTo(w + step, horizon + 2);
       ctx.closePath();
       ctx.fill();
-      const haze = ctx.createLinearGradient(0, horizon - 70, 0, horizon + 20);
-      haze.addColorStop(0, 'rgba(230, 150, 86, 0)');
-      haze.addColorStop(0.76, 'rgba(230, 150, 86, 0.2)');
-      haze.addColorStop(1, 'rgba(230, 170, 110, 0)');
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, horizon - 70, w, 90);
+      const hazeCol = mix3([230, 150, 86], [180, 200, 214], clamp(light * 0.85, 0, 1));
+      const hazeA = (dusk * 0.22 + rain * 0.14) * (1 - rain * 0.35);
+      if (hazeA > 0.01) {
+        const haze = ctx.createLinearGradient(0, horizon - 70, 0, horizon + 20);
+        haze.addColorStop(0, css3(hazeCol, 0));
+        haze.addColorStop(0.76, css3(hazeCol, hazeA));
+        haze.addColorStop(1, css3(hazeCol, 0));
+        ctx.fillStyle = haze;
+        ctx.fillRect(0, horizon - 70, w, 90);
+      }
 
       // ── Ground ───────────────────────────────────────────────────────────
+      const gTop = mix3(mix3([20, 38, 40], [60, 86, 78], light * 0.8), [44, 58, 64], rain * 0.55);
+      const gMid = mix3(mix3([17, 31, 34], [48, 72, 66], light * 0.8), [36, 50, 56], rain * 0.55);
+      const gBot = mix3(mix3([13, 26, 29], [38, 60, 56], light * 0.8), [28, 42, 48], rain * 0.55);
       const groundGrad = ctx.createLinearGradient(0, horizon, 0, h);
-      groundGrad.addColorStop(0, '#182a2b');
-      groundGrad.addColorStop(0.35, '#142527');
-      groundGrad.addColorStop(1, '#0f1e21');
+      groundGrad.addColorStop(0, css3(gTop));
+      groundGrad.addColorStop(0.35, css3(gMid));
+      groundGrad.addColorStop(1, css3(gBot));
       ctx.fillStyle = groundGrad;
       ctx.fillRect(0, horizon, w, h - horizon);
 
@@ -703,12 +804,12 @@
 
       // Ground haze near the horizon; buildings fade by distance in their own colour.
       const fogTop = Math.max(30, h * 0.05);
-      const fogH = Math.max(90, h * 0.18);
+      const fogH = Math.max(90, h * 0.18) * (1 + rain * 0.45);
       const fog = ctx.createLinearGradient(0, horizon - fogTop, 0, horizon + fogH);
-      fog.addColorStop(0, 'rgba(58, 74, 78, 0)');
-      fog.addColorStop(0.32, 'rgba(58, 74, 78, 0.55)');
-      fog.addColorStop(0.62, 'rgba(40, 58, 62, 0.26)');
-      fog.addColorStop(1, 'rgba(20, 36, 38, 0)');
+      fog.addColorStop(0, css3(hzCol, 0));
+      fog.addColorStop(0.32, css3(hzCol, 0.4 + rain * 0.18));
+      fog.addColorStop(0.62, css3(hzCol, 0.2 + rain * 0.1));
+      fog.addColorStop(1, css3(hzCol, 0));
       ctx.fillStyle = fog;
       ctx.fillRect(0, horizon - fogTop, w, fogTop + fogH);
 
@@ -1147,6 +1248,17 @@
         }
       }
 
+      // ── Time-of-day / weather grade ──────────────────────────────────────
+      const sceneTint = clamp(night * 0.2 + rain * 0.06, 0, 0.34);
+      if (sceneTint > 0.01) {
+        ctx.fillStyle = `rgba(4, 10, 22, ${sceneTint})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (dusk > 0.05 && rain < 0.7) {
+        ctx.fillStyle = `rgba(255, 136, 70, ${dusk * 0.035 * (1 - rain)})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+
       // ── Particles ────────────────────────────────────────────────────────
       if (game.particles && game.particles.length) {
         ctx.save();
@@ -1294,6 +1406,10 @@
           ctx.restore();
         }
       }
+
+      // ── Street lamps and rain in perspective ─────────────────────────────
+      this.drawLampsFPV(ctx, game, env, { camX, camY, cosH, sinH, focal, cx, horizon, EYE, w, h, tanHalf, NEAR, time });
+      if (rain > 0.02) this.drawRainFPV(ctx, w, h, time, env, dogMode);
 
       // ── Headlight wash ───────────────────────────────────────────────────
       if (!dogMode) {
@@ -1639,6 +1755,220 @@
         for (const r of vis) {
           if (r.cls !== m.cls) continue;
           ctx.stroke(r.path);
+        }
+      }
+      ctx.restore();
+    }
+
+    drawAtmosphereTop(ctx, game, env, w, h) {
+      const { night, dusk, rain, light } = env;
+      if (night > 0.02) {
+        ctx.fillStyle = `rgba(5, 12, 26, ${night * 0.26 + 0.04})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (dusk > 0.02) {
+        ctx.fillStyle = `rgba(255, 138, 74, ${dusk * 0.05})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      if (rain > 0.02) {
+        ctx.fillStyle = `rgba(100, 130, 150, ${rain * 0.07})`;
+        ctx.fillRect(0, 0, w, h);
+      }
+      // Slow drifting cloud shadows across the town.
+      const t = game.time * 0.012;
+      const strength = 0.08 + light * 0.05 + rain * 0.06;
+      for (let i = 0; i < 4; i++) {
+        const cx = ((hash01(i * 7.13 + 0.4) + t * (0.35 + i * 0.05)) % 1.3 - 0.15) * w;
+        const cy = ((hash01(i * 3.31 + 1.2) + t * (0.16 + i * 0.04)) % 1.3 - 0.15) * h;
+        const R = Math.min(w, h) * (0.3 + hash01(i * 5.9 + 0.3) * 0.28);
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, R);
+        g.addColorStop(0, `rgba(6, 12, 18, ${strength})`);
+        g.addColorStop(0.6, `rgba(6, 12, 18, ${strength * 0.55})`);
+        g.addColorStop(1, 'rgba(6, 12, 18, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      }
+    }
+
+    drawLampsTop(ctx, game, view, env) {
+      if (!this.lamps || !this.lamps.length) return;
+      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.25, 0, 1);
+      if (lit < 0.04) return;
+      if (!this._lampGlow) this._makeGlowSprite();
+      const zoomOut = 0.6 + lit * 0.45;
+      const time = game.time;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = `rgba(255, 238, 196, ${Math.min(0.95, 0.35 + lit * 0.6)})`;
+      ctx.beginPath();
+      for (const l of this.lamps) {
+        if (l.x < view.x1 - 18 || l.x > view.x2 + 18 || l.y < view.y1 - 18 || l.y > view.y2 + 18) continue;
+        const flick = 0.92 + 0.08 * Math.sin(time * 3 + l.phase);
+        const R = (10 + lit * 3) * zoomOut * flick;
+        ctx.globalAlpha = Math.min(0.85, lit * 0.66 * flick);
+        ctx.drawImage(this._lampGlow, l.x - R, l.y - R, R * 2, R * 2);
+        ctx.moveTo(l.x + 0.34, l.y);
+        ctx.arc(l.x, l.y, 0.34, 0, TAU);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    drawRainGround(ctx, game, env) {
+      if (env.rain < 0.03) return;
+      const cam = game.cam || { x: 0, y: 0 };
+      const t = game.time;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(190, 228, 240, 0.7)';
+      const gx0 = Math.floor((cam.x - 72) / 11), gx1 = Math.floor((cam.x + 72) / 11);
+      const gy0 = Math.floor((cam.y - 72) / 11), gy1 = Math.floor((cam.y + 72) / 11);
+      for (let gx = gx0; gx <= gx1; gx++) {
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const h = hash01(gx * 12.9898 + gy * 78.233);
+          if (h > 0.44) continue;
+          const rate = 0.7 + hash01(gx * 3.1 + gy * 5.7) * 0.9;
+          const life = ((t * rate + hash01(gx * 2.3 + gy * 7.1)) % 1);
+          const x = gx * 11 + (hash01(gx * 4.1 + gy * 9.3) - 0.5) * 7;
+          const y = gy * 11 + (hash01(gx * 6.7 + gy * 2.9) - 0.5) * 7;
+          const R = 0.12 + life * 0.75;
+          ctx.globalAlpha = (1 - life) * env.rain * 0.62;
+          ctx.lineWidth = 0.06;
+          ctx.beginPath();
+          ctx.ellipse(x, y, R, R * 0.55, 0, 0, TAU);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    drawWeatherTop(ctx, game, time, w, h, env) {
+      const rain = env.rain;
+      const dry = 1 - rain;
+      if (dry > 0.2) {
+        ctx.save();
+        for (let i = 0; i < 16; i++) {
+          const x = (((hash01(i * 7.7) + time * (0.008 + hash01(i * 2.1) * 0.009) * (i % 2 ? 1 : -1)) % 1.2) + 1.2) % 1.2 * w - 0.1 * w;
+          const y = (((hash01(i * 4.3) + time * 0.006 * (0.5 + hash01(i * 5.1))) % 1.15) * h) - 0.05 * h + Math.sin(time * 1.3 + i) * 8;
+          const sz = 1.4 + hash01(i * 9.3) * 2;
+          ctx.globalAlpha = dry * (0.16 + hash01(i * 6.1) * 0.22);
+          ctx.fillStyle = i % 3 === 0 ? '#cfb27a' : i % 3 === 1 ? '#8fae7a' : '#d8c9a7';
+          ctx.beginPath();
+          ctx.ellipse(x, y, sz, sz * 0.55, hash01(i * 8.1) * 3 + time * 0.7, 0, TAU);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      if (rain < 0.02) return;
+      const n = Math.round(90 + rain * 120);
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const depth = 0.45 + hash01(i * 2.7) * 0.65;
+        const speed = 520 + depth * 760;
+        const x = (((hash01(i * 5.7) * 1.25 * w + time * 150 * depth) % (w + 100)) + (w + 100)) % (w + 100) - 50;
+        const y = (((hash01(i * 3.9) * 1.25 * h + time * speed) % (h + 80)) + (h + 80)) % (h + 80) - 40;
+        const len = 10 + depth * 24;
+        ctx.strokeStyle = `rgba(190, 222, 240, ${0.15 + depth * 0.27})`;
+        ctx.lineWidth = 0.8 + depth * 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - len * 0.24, y + len);
+        ctx.stroke();
+      }
+      ctx.fillStyle = `rgba(130, 158, 176, ${rain * 0.06})`;
+      ctx.fillRect(0, 0, w, h);
+      if (rain > 0.45) {
+        const bolt = Math.max(0, Math.sin(time * 0.53 + 1.3) * Math.sin(time * 1.37 + 0.4) * Math.sin(time * 0.73 + 2.1));
+        if (bolt > 0.82) {
+          ctx.fillStyle = `rgba(210, 228, 255, ${Math.min(0.3, (bolt - 0.82) * 2.4 * rain)})`;
+          ctx.fillRect(0, 0, w, h);
+        }
+      }
+      ctx.restore();
+    }
+
+    drawLampsFPV(ctx, game, env, p) {
+      if (!this.lamps || !this.lamps.length) return;
+      const lit = clamp(env.night * 0.95 + env.dusk * 0.5 + env.rain * 0.28, 0, 1);
+      if (lit < 0.04) return;
+      if (!this._lampGlow) this._makeGlowSprite();
+      const { camX, camY, cosH, sinH, focal, cx, horizon, EYE, w, h, tanHalf, NEAR, time } = p;
+      const visible = [];
+      for (const l of this.lamps) {
+        const dx = l.x - camX, dy = l.y - camY;
+        const d = dx * cosH + dy * sinH;
+        if (d < NEAR * 1.5 || d > 110) continue;
+        const r = -dx * sinH + dy * cosH;
+        if (Math.abs(r) > d * tanHalf + 8) continue;
+        visible.push({ l, r, d });
+      }
+      if (!visible.length) return;
+      visible.sort((a, b) => b.d - a.d);
+      ctx.save();
+      // Poles and arms.
+      ctx.strokeStyle = `rgba(22, 30, 34, ${Math.min(0.88, 0.3 + lit * 0.55)})`;
+      for (const { l, r, d } of visible) {
+        const sx = cx + (r / d) * focal;
+        const pxx = focal / d;
+        const poleTop = horizon + ((EYE - 5.4) / d) * focal;
+        const ground = horizon + (EYE / d) * focal;
+        ctx.lineWidth = Math.max(1.2, Math.min(4.5, 0.09 * pxx));
+        const arm = Math.min(30, 0.95 * pxx);
+        ctx.beginPath();
+        ctx.moveTo(sx, ground);
+        ctx.lineTo(sx, poleTop);
+        ctx.lineTo(sx + arm, poleTop + 1);
+        ctx.stroke();
+      }
+      ctx.globalCompositeOperation = 'lighter';
+      for (const { l, r, d } of visible) {
+        const sx = cx + (r / d) * focal;
+        const pxx = focal / d;
+        const poleTop = horizon + ((EYE - 5.4) / d) * focal;
+        const ground = horizon + (EYE / d) * focal;
+        const flick = 0.92 + 0.08 * Math.sin(time * 3 + l.phase);
+        const R = clamp(6.5 * pxx, 5, 260) * flick;
+        ctx.globalAlpha = Math.min(0.85, lit * 0.72 * flick);
+        ctx.drawImage(this._lampGlow, sx - R, poleTop - R, R * 2, R * 2);
+        const Rg = clamp(8.5 * pxx, 8, 420);
+        ctx.globalAlpha = Math.min(0.4, lit * 0.26);
+        ctx.drawImage(this._lampGlow, sx - Rg, ground - Rg * 0.34, Rg * 2, Rg * 0.68);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = `rgba(255, 238, 196, ${0.65 + 0.3 * flick})`;
+        ctx.beginPath();
+        ctx.arc(sx + Math.min(30, 0.95 * pxx), poleTop + 1, Math.max(1.2, Math.min(4.5, 0.1 * pxx)), 0, TAU);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    drawRainFPV(ctx, w, h, time, env, dogMode) {
+      const rain = env.rain;
+      const n = Math.round(120 + rain * 110);
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let i = 0; i < n; i++) {
+        const z = 0.25 + hash01(i * 4.7);
+        const speed = 900 + z * 1400;
+        const x = (((hash01(i * 7.3) * 1.3 * w + time * 160 + Math.sin(time * 0.7 + i) * 20) % (w + 120)) + (w + 120)) % (w + 120) - 60;
+        const y = (((hash01(i * 2.9) * 1.3 * h + time * speed) % (h + 160)) + (h + 160)) % (h + 160) - 80;
+        const len = 14 + z * 46;
+        ctx.strokeStyle = `rgba(190, 220, 238, ${0.11 + z * 0.22})`;
+        ctx.lineWidth = 0.7 + z * 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - len * 0.2, y + len);
+        ctx.stroke();
+      }
+      ctx.fillStyle = `rgba(110, 140, 160, ${rain * 0.07})`;
+      ctx.fillRect(0, 0, w, h);
+      if (rain > 0.45) {
+        const bolt = Math.max(0, Math.sin(time * 0.53 + 1.3) * Math.sin(time * 1.37 + 0.4) * Math.sin(time * 0.73 + 2.1));
+        if (bolt > 0.82) {
+          ctx.fillStyle = `rgba(210, 228, 255, ${Math.min(0.32, (bolt - 0.82) * 2.6 * rain)})`;
+          ctx.fillRect(0, 0, w, h);
         }
       }
       ctx.restore();

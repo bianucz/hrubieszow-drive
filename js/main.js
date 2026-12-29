@@ -111,6 +111,7 @@
       _pass: { road: '', building: '', until: 0 },
       amb: { barkAt: 2.5, carAt: 4, chatAt: 4, hornAt: 12 },
       home: homeState,
+      tod: 0.58, rain: 0, rainTarget: 0, weatherTimer: 22,
     };
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const DOG_MAX = 16.5;
@@ -1436,6 +1437,28 @@
       }
     }
 
+    function updateEnvironment(dt) {
+      game.tod = (game.tod + dt / 300) % 1;
+      game.weatherTimer -= dt;
+      if (game.weatherTimer <= 0) {
+        game.rainTarget = game.rainTarget ? 0 : 1;
+        game.weatherTimer = game.rainTarget ? 26 + Math.random() * 12 : 42 + Math.random() * 22;
+        if (game.state === 'playing') {
+          showToast(`<strong>${t('weatherTitle')}</strong><span>${game.rainTarget ? t('weatherRain') : t('weatherClear')}</span>`, '', 1800);
+        }
+      }
+      game.rain = damp(game.rain, game.rainTarget, 0.55, dt);
+    }
+
+    function toggleWeather() {
+      game.rainTarget = game.rainTarget ? 0 : 1;
+      game.weatherTimer = game.rainTarget ? 26 + Math.random() * 12 : 42 + Math.random() * 22;
+      sound.click();
+      if (game.state === 'playing') {
+        showToast(`<strong>${t('weatherTitle')}</strong><span>${game.rainTarget ? t('weatherRain') : t('weatherClear')}</span>`, '', 1800);
+      }
+    }
+
     function updateBadge() {
       const show = game.state === 'playing' && (game.mode === 'shift' || game.mode === 'police') && game.targetPlace;
       if (!show) { hideBadge(); return; }
@@ -1631,6 +1654,7 @@
       game._pass = { road: '', building: '', until: 0 };
       if (el.passing) el.passing.classList.remove('show');
       game.amb = { barkAt: 2 + Math.random() * 2, carAt: 3 + Math.random() * 4, chatAt: 3 + Math.random() * 3, hornAt: 12 + Math.random() * 12 };
+      game.tod = 0.58; game.rain = 0; game.rainTarget = 0; game.weatherTimer = 22;
       city.time = game.time;
 
       el.offroad.classList.remove('show');
@@ -1785,6 +1809,7 @@
       }
 
       updateParticles(dt);
+      updateEnvironment(dt);
       if (game.skids.length > 900) game.skids.splice(0, game.skids.length - 900);
       updateCamera(dt);
       updateHudLive();
@@ -1876,6 +1901,7 @@
       if (e.code === 'KeyE') { if (game.state === 'playing') toggleDog(); return; }
       if (e.code === 'KeyB') { if (game.state === 'playing' || game.state === 'paused') setHomeHere(); return; }
       if (e.code === 'KeyT') { if (game.state === 'playing' || game.state === 'paused') cycleMusic(); return; }
+      if (e.code === 'KeyY') { if (game.state === 'playing') toggleWeather(); return; }
       if (e.code === 'Enter') {
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
@@ -1949,7 +1975,7 @@
     });
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, setHomeHere, setMusicTrack, cycleMusic, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, setHomeHere, setMusicTrack, cycleMusic, toggleWeather, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city, gfx };
     HD.i18n.onChange = applyLanguage;
     populateMusicSelects();
     updateLangButtons();

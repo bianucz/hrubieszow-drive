@@ -106,6 +106,7 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `B` | Set home at the current spot (car or Biscuit) |
 | `E` | Toggle Biscuit the dog / back in the car |
 | `T` | Cycle music track (also selectable in menu/pause) |
+| `Y` | Toggle weather: rain / clear |
 | `C` | Map orientation: car-up / north-up |
 | `V` | Toggle first-person view (FPV) / top-down map |
 | `-` / `+` | Zoom the map out (down to the whole town) / in |
@@ -125,6 +126,15 @@ no audio files, and no copyrighted game soundtracks are downloaded or embedded �
 the in-game music is synthesised from scratch. Ambient environment sounds:
 neighbourhood dogs barking, passing cars, rare car horns and pedestrians
 chattering.
+
+**Atmosphere.** A slow day–night cycle (dusk → deep blue night with stars and a
+moon → bright morning) washes over the world and the first-person sky, with
+drifting cloud shadows, street lamps that light up at dusk/night (warm pools in
+the top-down view, actual poles and glowing heads in first-person), and
+leaf/dust motes on clear evenings. Weather cycles automatically between clear
+and rain (or press `Y`): rain brings slanted streaks, world-anchored puddle
+ripples, a cool wet grade, thicker horizon fog and distant lightning flashes.
+Both effects also apply on the menu map and in Biscuit's dog's-eye view.
 
 **Handling.** Steering is deliberately gentle: the maximum lock falls off with
 speed, input is damped, the car gains cornering drag and eases off the throttle

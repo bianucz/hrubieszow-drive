@@ -23,6 +23,7 @@
         <span class="ctrl"><kbd>B</kbd> set home here</span>
         <span class="ctrl"><kbd>E</kbd> Biscuit the dog</span>
         <span class="ctrl"><kbd>T</kbd> music track</span>
+        <span class="ctrl"><kbd>Y</kbd> weather</span>
         <span class="ctrl"><kbd>C</kbd> map orientation</span>
         <span class="ctrl"><kbd>V</kbd> first-person view</span>
         <span class="ctrl"><kbd>-</kbd><kbd>+</kbd> zoom</span>
@@ -106,6 +107,7 @@
     trackToast: 'MUSIC · {name}',
     toastLangSet: 'LANGUAGE · {name}',
     toastSetHomeOff: 'HOME SET',
+    weatherTitle: 'WEATHER', weatherRain: 'Rain settling in', weatherClear: 'Skies clearing',
     bootError: 'Could not start Hrubieszów Drive: {err}',
   };
 
@@ -128,6 +130,7 @@
         <span class="ctrl"><kbd>B</kbd> ustaw tu dom</span>
         <span class="ctrl"><kbd>E</kbd> Biscuit pies</span>
         <span class="ctrl"><kbd>T</kbd> utwór muzyczny</span>
+        <span class="ctrl"><kbd>Y</kbd> pogoda</span>
         <span class="ctrl"><kbd>C</kbd> orientacja mapy</span>
         <span class="ctrl"><kbd>V</kbd> widok pierwszej osoby</span>
         <span class="ctrl"><kbd>-</kbd><kbd>+</kbd> zoom</span>
@@ -210,6 +213,7 @@
     trackToast: 'MUZYKA · {name}',
     toastLangSet: 'JĘZYK · {name}',
     toastSetHomeOff: 'DOM USTAWIONY',
+    weatherTitle: 'POGODA', weatherRain: 'Zaczyna padać', weatherClear: 'Przejaśnia się',
     bootError: 'Nie udało się uruchomić Hrubieszów Drive: {err}',
   };
 
