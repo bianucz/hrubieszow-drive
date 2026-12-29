@@ -153,6 +153,7 @@
         <button id="btn-start" class="btn btn-primary" type="button"><span data-i18n="btnStart">START SHIFT</span><kbd>ENTER</kbd></button>
         <button id="btn-police" class="btn btn-police" type="button"><span data-i18n="btnPolice">POLICE PURSUIT</span></button>
         <button id="btn-free" class="btn btn-ghost" type="button"><span data-i18n="btnFree">FREE ROAM</span></button>
+        <button id="btn-shoot" class="btn btn-ghost" type="button"><span data-i18n="btnShoot">WALK &amp; SHOOT</span></button>
       </div>
       <div class="controls-row" aria-label="Controls" data-i18n-html="controlsRow">
         <span class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> drive</span>
@@ -218,6 +219,10 @@
         <button id="btn-pause-menu" class="btn btn-text" type="button" data-i18n="btnQuit">QUIT TO MENU</button>
       </div>
       <div class="dialog-settings">
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="actorLabel">MODE</span>
+          <select id="mode-select" class="setting-select" aria-label="Mode"></select>
+        </div>
         <div class="setting-row">
           <span class="setting-label" data-i18n="musicLabel">MUSIC</span>
           <select id="music-select-pause" class="setting-select music-select" aria-label="Music track"></select>

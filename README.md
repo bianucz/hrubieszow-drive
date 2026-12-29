@@ -87,10 +87,13 @@ flat-roofed garage, a red-roofed garden pavilion and a dark shed, plus the paved
 yard, service lane, fence, south hedge and garden trees — and its map label is
 now simply `Różana 5` so it is not confused with a custom home.
 
-**On foot & fighting.** Press `F` (or the `FOOT` button) to get out of the car:
-WASD moves the character (screen-relative in top-down, forward/back + turn in
-FPV), the mouse aims in top-down (auto-aim on touch), left click or `Space`
-fires, and `F` gets back in the car. Pick a weapon with `1`–`4`, the mouse wheel
+**On foot & fighting.** Start it with the **WALK & SHOOT** button on the main
+menu, pick **On foot · walk & shoot** under MODE in the pause dialog, or press
+`F` (or the `SHOOT` HUD button) from the car / dog. WASD moves the character
+(screen-relative in top-down, forward/back + turn in FPV), the mouse aims in
+top-down (auto-aim on touch), left click or `Space` fires, and `F` gets back
+in the car. (In the car `Space` is the handbrake — clicking the map or pressing
+Space while stopped in the car shows a reminder that shooting is on foot.) Pick a weapon with `1`–`4`, the mouse wheel
 or the on-screen weapon bar: **Pistol** (1), **Rifle** (2), **Machine gun** (3)
 and **RPG** (4). Bullets and rockets hit pedestrians, animals, ambient cars, the
 police suspect and **buildings** — wall hits leave persistent bullet holes,
@@ -125,7 +128,7 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `E` | Toggle Biscuit the dog / back in the car |
 | `T` | Cycle music track (also selectable in menu/pause) |
 | `Y` | Cycle weather: clear → rain → snow |
-| `F` | Go on foot / back in the car |
+| `F` | Go on foot & shoot / back in the car (also `WALK & SHOOT` menu button / pause MODE selector) |
 | `1`–`4` | Select weapon: pistol / rifle / machine gun / RPG (wheel/weapon bar too) |
 | Click / `Space` | Fire while on foot |
 | `C` | Map orientation: car-up / north-up |

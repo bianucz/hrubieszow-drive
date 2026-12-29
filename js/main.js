@@ -37,7 +37,8 @@
       btnHuman: $('btn-human'), humanLabel: $('human-label'),
       homeNow: $('home-now'), btnSetHome: $('btn-set-home'),
       btnLangMenu: $('btn-lang-menu'), btnLangPause: $('btn-lang-pause'),
-      btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
+      btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'), btnShoot: $('btn-shoot'),
+      modeSelect: $('mode-select'),
       btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'),
       pauseCopy: $('pause-copy'), pauseKicker: $('pause-kicker'),
       overKicker: $('over-kicker'), overTitle: $('over-title'), overScoreLabel: $('over-score-label'),
@@ -176,6 +177,7 @@
       });
       const hand = el.touch && el.touch.querySelector('.t-hand');
       if (hand) hand.textContent = humanOn ? t('touchFire') : t('touchDrift');
+      if (el.modeSelect) el.modeSelect.value = game.actor;
     };
     const updateHumanButton = () => {
       const on = game.actor === 'human';
@@ -336,6 +338,27 @@
       document.querySelectorAll('.music-info').forEach((n) => { n.textContent = info; });
     }
 
+    function populateModeSelect() {
+      if (!el.modeSelect) return;
+      const opts = [['car', t('optCar')], ['human', t('optFoot')], ['dog', t('optDog')]];
+      el.modeSelect.innerHTML = '';
+      for (const [v, label] of opts) {
+        const o = document.createElement('option');
+        o.value = v; o.textContent = label;
+        el.modeSelect.appendChild(o);
+      }
+      el.modeSelect.value = game.actor;
+    }
+
+    function setActorMode(mode) {
+      if (mode === game.actor) return;
+      if (mode === 'human') { if (game.actor !== 'human') toggleHuman(); }
+      else if (mode === 'dog') { if (game.actor !== 'dog') toggleDog(); }
+      else if (game.actor === 'human') toggleHuman();
+      else if (game.actor === 'dog') toggleDog();
+      populateModeSelect();
+    }
+
     function updateLangButtons() {
       const label = t('langSwitch');
       [el.btnLangMenu, el.btnLangPause].forEach((b) => { if (b) b.textContent = label; });
@@ -344,6 +367,7 @@
     function applyLanguage() {
       HD.i18n.applyStatic();
       populateMusicSelects();
+      populateModeSelect();
       updateLangButtons();
       updateSoundButton();
       updateCamButton();
@@ -947,7 +971,7 @@
     }
 
     function toggleDog() {
-      if (game.state !== 'playing') return;
+      if (game.state !== 'playing' && game.state !== 'paused') return;
       const car = game.car, dog = game.dog;
       if (game.actor !== 'dog') {
         const src = activeActor();
@@ -1002,7 +1026,7 @@
     }
 
     function toggleHuman() {
-      if (game.state !== 'playing') return;
+      if (game.state !== 'playing' && game.state !== 'paused') return;
       const car = game.car, dog = game.dog, hum = game.human;
       if (game.actor === 'human') {
         hum.vx = 0; hum.vy = 0; hum.speed = 0; hum.cooldown = 0; hum.muzzle = 0; hum.kick = 0;
@@ -2117,6 +2141,7 @@
       updatePauseText();
       updateHomeUi();
       populateMusicSelects();
+      populateModeSelect();
       updateLangButtons();
       el.pause.classList.remove('hidden');
     }
@@ -2264,7 +2289,14 @@
         if (game.state === 'playing') {
           keys[k] = true;
           if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
-          if (k === 'hand' && game.actor === 'human' && game.human.cooldown <= 0) fireWeapon();
+          if (k === 'hand') {
+            if (game.actor === 'human') {
+              if (game.human.cooldown <= 0) fireWeapon();
+            } else if (game.actor === 'car' && game.car.speed < 1.5 && game.time - (game._footHintAt || -99) > 8) {
+              game._footHintAt = game.time;
+              showToast(`<strong>${t('toastFootHintTitle')}</strong><span>${t('toastFootHintSub')}</span>`, '', 2800);
+            }
+          }
         }
         return;
       }
@@ -2331,6 +2363,9 @@
         mousePos(e);
         game.mouse.down = true;
         if (game.human.cooldown <= 0) fireWeapon();
+      } else if (game.state === 'playing' && game.time - (game._footHintAt || -99) > 8) {
+        game._footHintAt = game.time;
+        showToast(`<strong>${t('toastFootHintTitle')}</strong><span>${t('toastFootHintSub')}</span>`, '', 2800);
       }
     });
     window.addEventListener('mouseup', () => { game.mouse.down = false; });
@@ -2385,6 +2420,8 @@
     bindClick(el.btnStart, () => startRun('shift'));
     bindClick(el.btnPolice, () => startRun('police'));
     bindClick(el.btnFree, () => startRun('free'));
+    if (el.btnShoot) bindClick(el.btnShoot, () => { startRun('free'); toggleHuman(); });
+    if (el.modeSelect) el.modeSelect.addEventListener('change', () => { setActorMode(el.modeSelect.value); el.modeSelect.blur(); });
     bindClick(el.btnSound, () => { toggleSound(); el.btnSound.blur(); });
     bindClick(el.btnCam, () => { toggleCamera(); el.btnCam.blur(); });
     if (el.btnView) bindClick(el.btnView, () => { toggleView(); el.btnView.blur(); });
@@ -2411,9 +2448,10 @@
     });
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, toggleHuman, selectWeapon, cycleWeapon, fireWeapon, respawnHome, setHomeHere, setMusicTrack, cycleMusic, toggleWeather, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city, gfx, WEAPONS };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, toggleHuman, setActorMode, selectWeapon, cycleWeapon, fireWeapon, respawnHome, setHomeHere, setMusicTrack, cycleMusic, toggleWeather, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city, gfx, WEAPONS };
     HD.i18n.onChange = applyLanguage;
     populateMusicSelects();
+    populateModeSelect();
     updateLangButtons();
     updateHomeUi();
     updateSoundButton();
