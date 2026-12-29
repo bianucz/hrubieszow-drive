@@ -279,7 +279,7 @@
     }
 
     function populateMusicSelects() {
-      const opts = [0, 1, 2, -1].map((i) => ({
+      const opts = [0, 1, 2, 3, -1].map((i) => ({
         value: String(i),
         label: i < 0 ? t('trackOff') : t('track' + i),
       }));

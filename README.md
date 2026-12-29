@@ -122,8 +122,11 @@ in a Horizon game; buildings are solid and the edge of the playable area turns
 you back. Sound is procedural WebAudio — engine,
 tyre noise, chimes, countdown beeps, an original looping cozy town theme
 (MapleStory-inspired but composed for this game), two more original tracks
-(`Dusk Ride` — a mellow evening loop, `Pixel Dash` — an upbeat chiptune) and an
-off switch; pick them in the menu or pause dialog, or cycle with `T`. There are
+(`Dusk Ride` — a mellow evening loop, `Pixel Dash` — an upbeat chiptune, and
+`Nocturne` — a solo-piano piece in F major with broken left-hand chords and an
+ornamented right-hand melody, inspired by Chopin; Chopin's own compositions are
+public domain, but this track is an original composition) and an off switch;
+pick them in the menu or pause dialog, or cycle with `T`. There are
 no audio files, and no copyrighted game soundtracks are downloaded or embedded —
 the in-game music is synthesised from scratch. Ambient environment sounds:
 neighbourhood dogs barking, passing cars, rare car horns and pedestrians

@@ -17,7 +17,7 @@
       try {
         const savedTrack = localStorage.getItem(HD.C.MUSIC_KEY);
         if (savedTrack === 'off') this.trackIndex = -1;
-        else if (savedTrack !== null && Number.isFinite(Number(savedTrack))) this.trackIndex = Math.max(-1, Math.min(2, Number(savedTrack)));
+        else if (savedTrack !== null && Number.isFinite(Number(savedTrack))) this.trackIndex = Math.max(-1, Math.min(3, Number(savedTrack)));
       } catch (_) { /* ignore */ }
       try {
         this.muted = localStorage.getItem(HD.C.MUTE_KEY) === '1';
@@ -217,7 +217,7 @@
     }
 
     setTrack(i) {
-      i = Math.max(-1, Math.min(2, Math.round(Number(i) || 0)));
+      i = Math.max(-1, Math.min(3, Math.round(Number(i) || 0)));
       this.trackIndex = i;
       try { localStorage.setItem(HD.C.MUSIC_KEY, i < 0 ? 'off' : String(i)); } catch (_) { /* ignore */ }
       if (!this.ready || !this.ctx || !this.musicStarted) return i;
@@ -235,7 +235,7 @@
     }
 
     nextTrack() {
-      const order = [0, 1, 2, -1];
+      const order = [0, 1, 2, 3, -1];
       const idx = order.indexOf(this.trackIndex);
       return this.setTrack(order[(idx + 1) % order.length]);
     }
@@ -243,7 +243,49 @@
     _buildScore(track) {
       if (track === 1) return this._buildDuskScore();
       if (track === 2) return this._buildPixelScore();
+      if (track === 3) return this._buildNocturneScore();
       return this._buildTownScore();
+    }
+
+    // Solo piano nocturne in F major — an original piece inspired by Chopin's
+    // ornamented melody + broken-chord left hand (Chopin's own works are public domain).
+    _buildNocturneScore() {
+      const BPM = 80;
+      const events = [];
+      const chords = [
+        { bass: 41, tones: [53, 57, 60, 65] }, // F
+        { bass: 38, tones: [50, 53, 57, 62] }, // Dm
+        { bass: 46, tones: [58, 62, 65, 70] }, // Bb
+        { bass: 48, tones: [55, 60, 64, 67] }, // C
+        { bass: 41, tones: [53, 57, 60, 65] }, // F
+        { bass: 45, tones: [52, 57, 60, 64] }, // Am
+        { bass: 43, tones: [50, 55, 58, 62] }, // Gm
+        { bass: 48, tones: [52, 55, 58, 64] }, // C7
+      ];
+      const add = (midi, beat, dur, vel) => events.push({ inst: 'piano', midi, beat, dur, vel });
+      for (let bar = 0; bar < 8; bar++) {
+        const b0 = bar * 4;
+        const ch = chords[bar];
+        const notes = [ch.bass, ch.tones[0], ch.tones[1], ch.tones[2], ch.tones[3], ch.tones[2], ch.tones[1], ch.tones[2]];
+        for (let k = 0; k < 8; k++) add(notes[k], b0 + k * 0.5, 0.62, k === 0 ? 0.52 : (k % 2 === 0 ? 0.4 : 0.32));
+      }
+      const rh = (beat, midi, dur, vel = 0.78) => add(midi, beat, dur + 0.15, vel);
+      // Right-hand melody — long lyrical notes with dotted rhythm and small runs.
+      rh(0, 69, 0.5); rh(0.5, 72, 0.5); rh(1, 77, 1.35); rh(2.5, 76, 0.5); rh(3, 74, 0.5); rh(3.5, 72, 0.5);
+      rh(4, 74, 0.9); rh(5, 69, 0.5); rh(5.5, 72, 0.5); rh(6, 74, 1.3); rh(7.5, 76, 0.5);
+      rh(8, 77, 0.9); rh(9, 74, 0.5); rh(9.5, 77, 0.5); rh(10, 82, 1.35); rh(11.5, 81, 0.5);
+      rh(12, 79, 0.9); rh(13, 76, 0.5); rh(13.5, 79, 0.5); rh(14, 72, 0.9); rh(15, 76, 0.45); rh(15.5, 79, 0.45);
+      rh(16, 81, 0.9); rh(17, 77, 0.5); rh(17.5, 72, 0.5); rh(18, 77, 1.35); rh(19.5, 76, 0.5);
+      rh(20, 76, 0.9); rh(21, 72, 0.5); rh(21.5, 76, 0.5); rh(22, 81, 1.35); rh(23.5, 79, 0.5);
+      rh(24, 79, 0.9); rh(25, 74, 0.5); rh(25.5, 79, 0.5); rh(26, 82, 1.35); rh(27.5, 81, 0.5);
+      rh(28, 79, 0.45); rh(28.5, 76, 0.45); rh(29, 72, 0.45); rh(29.5, 76, 0.45); rh(30, 72, 0.9); rh(31, 67, 0.9);
+      // Delicate turn ornaments near phrase ends.
+      for (const [b, root] of [[3.5, 74], [7.5, 76], [11.5, 81], [15.5, 79], [19.5, 76], [23.5, 79], [27.5, 81]]) {
+        add(root + 2, b - 0.25, 0.22, 0.45);
+        add(root + 1, b - 0.125, 0.22, 0.4);
+      }
+      events.sort((a, b) => a.beat - b.beat || a.midi - b.midi);
+      return { bpm: BPM, beats: 32, events };
     }
 
     _buildDuskScore() {
@@ -442,10 +484,41 @@
       src.start(when, Math.random() * 0.4, dur + 0.04);
     }
 
+    _mPiano(freq, when, dur, vol, bright = 1) {
+      const ctx = this.ctx;
+      const total = Math.max(0.35, dur + 0.4);
+      const partials = [[1, 1], [2, 0.42], [3, 0.19], [4, 0.085], [5, 0.035]];
+      for (let i = 0; i < partials.length; i++) {
+        const [mult, amp] = partials[i];
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(freq * mult * (1 + i * 0.0007), when);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.linearRampToValueAtTime(vol * amp * bright, when + 0.006);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol * amp * 0.3), when + 0.12 + i * 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + total);
+        o.connect(g); g.connect(this.musicGain);
+        o.start(when); o.stop(when + total + 0.05);
+      }
+      // soft felt-hammer click
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf; src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = 'lowpass'; f.frequency.value = 1500;
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(vol * 0.11, when);
+      ng.gain.exponentialRampToValueAtTime(0.0001, when + 0.045);
+      src.connect(f); f.connect(ng); ng.connect(this.musicGain);
+      src.start(when, Math.random() * 0.3, 0.07);
+    }
+
     _playMusicEvent(ev, when, beatDur) {
       const freq = 440 * Math.pow(2, (ev.midi - 69) / 12);
       const dur = Math.max(0.08, ev.dur * beatDur);
-      if (ev.inst === 'lead') {
+      if (ev.inst === 'piano') {
+        this._mPiano(freq, when, dur, 0.07 * ev.vel, ev.vel > 0.65 ? 1.15 : 0.82);
+      } else if (ev.inst === 'lead') {
         this._mOsc('triangle', freq, when, dur, 0.048 * ev.vel, { sustain: 0.72, decay: 0.26 });
         this._mOsc('sine', freq * 2, when, dur * 0.9, 0.012 * ev.vel, { sustain: 0.5, decay: 0.2 });
       } else if (ev.inst === 'pixel') {
