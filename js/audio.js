@@ -13,6 +13,12 @@
       this.musicStarted = false;
       this.musicTimer = null;
       this._music = null;
+      this.trackIndex = 0;
+      try {
+        const savedTrack = localStorage.getItem(HD.C.MUSIC_KEY);
+        if (savedTrack === 'off') this.trackIndex = -1;
+        else if (savedTrack !== null && Number.isFinite(Number(savedTrack))) this.trackIndex = Math.max(-1, Math.min(2, Number(savedTrack)));
+      } catch (_) { /* ignore */ }
       try {
         this.muted = localStorage.getItem(HD.C.MUTE_KEY) === '1';
       } catch (_) { /* storage may be blocked */ }
@@ -194,21 +200,123 @@
     gameover() { [420, 350, 280, 210].forEach((f, i) => this.tone(f, 0.3, 'sawtooth', 0.05, i * 0.15)); }
     caught() { [520, 660, 880, 1180].forEach((f, i) => this.tone(f, 0.16, 'triangle', 0.105, i * 0.08)); }
 
-    // ── Background music: an original cozy town loop (MapleStory-inspired) ──
+    // ── Background music: original cozy loops (MapleStory-inspired feel) ────
     startMusic() {
       if (this.musicStarted || !this.ready || !this.ctx) return;
       this.musicStarted = true;
       this.musicGain = this.ctx.createGain();
-      this.musicGain.gain.value = 0.9;
+      this.musicGain.gain.value = this.trackIndex >= 0 ? 0.9 : 0;
       this.musicGain.connect(this.master);
-      const score = (this.score = this._buildScore());
-      const now = this.ctx.currentTime;
-      this._music = { score, loopTime: now + 0.25, ei: 0 };
+      if (this.trackIndex >= 0) {
+        const score = (this.score = this._buildScore(this.trackIndex));
+        const now = this.ctx.currentTime;
+        this._music = { score, loopTime: now + 0.25, ei: 0 };
+      }
       this.musicTimer = setInterval(() => this._scheduleMusic(), 70);
       this._scheduleMusic();
     }
 
-    _buildScore() {
+    setTrack(i) {
+      i = Math.max(-1, Math.min(2, Math.round(Number(i) || 0)));
+      this.trackIndex = i;
+      try { localStorage.setItem(HD.C.MUSIC_KEY, i < 0 ? 'off' : String(i)); } catch (_) { /* ignore */ }
+      if (!this.ready || !this.ctx || !this.musicStarted) return i;
+      const t = this.ctx.currentTime;
+      if (i < 0) {
+        this.musicGain.gain.setTargetAtTime(0, t, 0.07);
+        this._music = null;
+      } else {
+        this.musicGain.gain.setTargetAtTime(0.9, t, 0.07);
+        const score = (this.score = this._buildScore(i));
+        this._music = { score, loopTime: t + 0.15, ei: 0 };
+        this._scheduleMusic();
+      }
+      return i;
+    }
+
+    nextTrack() {
+      const order = [0, 1, 2, -1];
+      const idx = order.indexOf(this.trackIndex);
+      return this.setTrack(order[(idx + 1) % order.length]);
+    }
+
+    _buildScore(track) {
+      if (track === 1) return this._buildDuskScore();
+      if (track === 2) return this._buildPixelScore();
+      return this._buildTownScore();
+    }
+
+    _buildDuskScore() {
+      const BPM = 92;
+      const chords = [
+        [57, 60, 64], [53, 57, 60], [60, 64, 67], [59, 62, 67],
+        [57, 60, 64], [57, 62, 65], [53, 57, 60], [52, 55, 59],
+      ];
+      const bass = [45, 41, 48, 43, 45, 38, 41, 40];
+      const events = [];
+      const add = (inst, beat, midi, dur, vel) => events.push({ inst, beat, midi, dur, vel });
+      for (let bar = 0; bar < 8; bar++) {
+        const b0 = bar * 4, ch = chords[bar];
+        for (const n of ch) add('pad', b0, n, 4.0, 0.95);
+        add('bass', b0, bass[bar], 2.8, 0.95);
+        add('bass', b0 + 2.5, bass[bar], 1.4, 0.55);
+        const tones = [ch[0] + 12, ch[1] + 12, ch[2] + 12, ch[0] + 24];
+        const pat = [0, 2, 1, 3, 2, 0, 2, 1];
+        for (let k = 0; k < 8; k++) add('pluck', b0 + k * 0.5, tones[pat[k]], 0.42, k === 0 ? 0.6 : 0.36);
+        add('kick', b0, 0, 0.12, 0.35);
+        add('shaker', b0 + 1, 0, 0.05, 0.3);
+        add('shaker', b0 + 3, 0, 0.05, 0.25);
+      }
+      const lead = (beat, midi, dur, vel = 0.8) => add('lead', beat, midi, dur, vel);
+      lead(0, 76, 1); lead(1, 74, 0.5); lead(1.5, 72, 0.5); lead(2, 69, 1.5); lead(3.5, 71, 0.5);
+      lead(4, 72, 1); lead(5, 69, 1); lead(6, 65, 1.5); lead(7.5, 67, 0.5);
+      lead(8, 76, 1); lead(9, 79, 1); lead(10, 76, 1.5); lead(11.5, 74, 0.5);
+      lead(12, 74, 1); lead(13, 71, 1); lead(14, 67, 1.5); lead(15.5, 69, 0.5);
+      lead(16, 72, 1); lead(17, 76, 0.5); lead(17.5, 74, 0.5); lead(18, 72, 1); lead(19, 69, 1);
+      lead(20, 77, 1); lead(21, 76, 1); lead(22, 74, 1.5); lead(23.5, 72, 0.5);
+      lead(24, 69, 1); lead(25, 72, 1); lead(26, 77, 1.5); lead(27.5, 76, 0.5);
+      lead(28, 76, 1.5); lead(29.5, 74, 0.5); lead(30, 71, 1); lead(31, 67, 0.5); lead(31.5, 71, 0.5);
+      events.sort((a, b) => a.beat - b.beat || a.inst.localeCompare(b.inst));
+      return { bpm: BPM, beats: 32, events };
+    }
+
+    _buildPixelScore() {
+      const BPM = 132;
+      const chords = [
+        [55, 59, 62], [62, 66, 69], [52, 55, 59], [60, 64, 67],
+        [55, 59, 62], [62, 66, 69], [57, 60, 64], [62, 66, 69],
+      ];
+      const bass = [43, 50, 40, 48, 43, 50, 45, 50];
+      const events = [];
+      const add = (inst, beat, midi, dur, vel) => events.push({ inst, beat, midi, dur, vel });
+      for (let bar = 0; bar < 8; bar++) {
+        const b0 = bar * 4, ch = chords[bar];
+        for (const n of ch) add('pad', b0, n, 4.0, 0.55);
+        add('bass', b0, bass[bar], 1.2, 1.0);
+        add('bass', b0 + 1.5, bass[bar], 0.5, 0.6);
+        add('bass', b0 + 2, bass[bar], 1.2, 0.85);
+        add('bass', b0 + 3.5, bass[bar] + 12, 0.45, 0.5);
+        const tones = [ch[0] + 12, ch[1] + 12, ch[2] + 12, ch[0] + 24];
+        const pat = [0, 1, 2, 3, 2, 1, 2, 3];
+        for (let k = 0; k < 8; k++) add('pluck', b0 + k * 0.5, tones[pat[k]], 0.22, 0.55);
+        for (let k = 0; k < 16; k++) add('shaker', b0 + k * 0.25, 0, 0.04, k % 4 === 2 ? 0.42 : 0.22);
+        add('kick', b0, 0, 0.12, 0.6);
+        add('kick', b0 + 2, 0, 0.12, 0.55);
+      }
+      const lead = (beat, midi, dur, vel = 0.78) => add('pixel', beat, midi, dur, vel);
+      lead(0, 79, 0.5); lead(0.5, 83, 0.5); lead(1, 86, 0.5); lead(1.5, 83, 0.5); lead(2, 79, 0.5); lead(2.5, 81, 0.5); lead(3, 83, 1);
+      lead(4, 81, 0.5); lead(4.5, 78, 0.5); lead(5, 81, 0.5); lead(5.5, 74, 0.5); lead(6, 78, 0.5); lead(6.5, 81, 0.5); lead(7, 86, 1);
+      lead(8, 76, 0.5); lead(8.5, 79, 0.5); lead(9, 83, 0.5); lead(9.5, 79, 0.5); lead(10, 76, 0.5); lead(10.5, 78, 0.5); lead(11, 79, 1);
+      lead(12, 76, 0.5); lead(12.5, 79, 0.5); lead(13, 84, 0.5); lead(13.5, 79, 0.5); lead(14, 76, 0.5); lead(14.5, 74, 0.5); lead(15, 72, 1);
+      lead(16, 74, 0.5); lead(16.5, 79, 0.5); lead(17, 83, 0.5); lead(17.5, 79, 0.5); lead(18, 86, 0.5); lead(18.5, 83, 0.5); lead(19, 79, 1);
+      lead(20, 78, 0.5); lead(20.5, 81, 0.5); lead(21, 86, 0.5); lead(21.5, 81, 0.5); lead(22, 78, 0.5); lead(22.5, 76, 0.5); lead(23, 74, 1);
+      lead(24, 76, 0.5); lead(24.5, 81, 0.5); lead(25, 84, 0.5); lead(25.5, 81, 0.5); lead(26, 76, 0.5); lead(26.5, 79, 0.5); lead(27, 81, 1);
+      lead(28, 81, 0.5); lead(28.5, 78, 0.5); lead(29, 74, 0.5); lead(29.5, 78, 0.5); lead(30, 81, 0.5); lead(30.5, 83, 0.5); lead(31, 86, 1);
+      events.sort((a, b) => a.beat - b.beat || a.inst.localeCompare(b.inst));
+      return { bpm: BPM, beats: 32, events };
+    }
+
+    _buildTownScore() {
       const BPM = 112;
       const BEATS = 64; // 16 bars of 4/4
       const chords = [
@@ -340,6 +448,9 @@
       if (ev.inst === 'lead') {
         this._mOsc('triangle', freq, when, dur, 0.048 * ev.vel, { sustain: 0.72, decay: 0.26 });
         this._mOsc('sine', freq * 2, when, dur * 0.9, 0.012 * ev.vel, { sustain: 0.5, decay: 0.2 });
+      } else if (ev.inst === 'pixel') {
+        this._mOsc('square', freq, when, dur * 0.92, 0.032 * ev.vel, { sustain: 0.55, decay: 0.14, filter: 3200 });
+        this._mOsc('triangle', freq, when, dur * 0.92, 0.022 * ev.vel, { sustain: 0.6, decay: 0.14 });
       } else if (ev.inst === 'pluck') {
         this._mOsc('triangle', freq, when, Math.min(0.5, dur + 0.18), 0.04 * ev.vel, {});
         this._mOsc('sine', freq * 2.01, when, 0.22, 0.014 * ev.vel, {});

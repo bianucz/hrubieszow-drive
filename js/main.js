@@ -6,6 +6,7 @@
   const C = HD.C;
   const W = HD.world;
   const sound = HD.sound;
+  const t = (k, vars) => HD.i18n.t(k, vars);
 
   const $ = (id) => document.getElementById(id);
   const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -33,6 +34,8 @@
       btnSound: $('btn-sound'), btnPause: $('btn-pause'), btnCam: $('btn-cam'), camLabel: $('cam-label'), soundLabel: $('sound-label'),
       btnView: $('btn-view'), viewLabel: $('view-label'),
       btnDog: $('btn-dog'), dogLabel: $('dog-label'),
+      homeNow: $('home-now'), btnSetHome: $('btn-set-home'),
+      btnLangMenu: $('btn-lang-menu'), btnLangPause: $('btn-lang-pause'),
       btnStart: $('btn-start'), btnPolice: $('btn-police'), btnFree: $('btn-free'),
       btnResume: $('btn-resume'), btnPauseRestart: $('btn-pause-restart'), btnPauseMenu: $('btn-pause-menu'),
       pauseCopy: $('pause-copy'), pauseKicker: $('pause-kicker'),
@@ -70,6 +73,26 @@
     } catch (_) { /* ignore */ }
     const saveBestPolice = () => { try { localStorage.setItem(C.POLICE_BEST_KEY, JSON.stringify(bestPolice)); } catch (_) { /* ignore */ } };
 
+    // ── language ───────────────────────────────────────────────────────────
+    HD.i18n.init();
+
+    // ── home: chosen by the player, defaults to Różana 5 ───────────────────
+    const DEFAULT_HOME = { x: W.home.spawn.x, y: W.home.spawn.y, h: W.home.spawn.h, label: 'ul. Różana 5' };
+    let savedHome = null;
+    try {
+      const raw = localStorage.getItem(C.HOME_KEY);
+      if (raw) {
+        const h = JSON.parse(raw);
+        if (h && Number.isFinite(h.x) && Number.isFinite(h.y)) {
+          savedHome = {
+            x: h.x, y: h.y, h: Number(h.h) || 0,
+            label: typeof h.label === 'string' && h.label ? h.label : t('customSpot'),
+          };
+        }
+      }
+    } catch (_) { /* ignore */ }
+    const homeState = savedHome || { ...DEFAULT_HOME };
+
     // ── state ──────────────────────────────────────────────────────────────
     const game = {
       state: 'menu', mode: 'menu', phase: null, target: null, targetPlace: null,
@@ -87,6 +110,7 @@
       _badgeOff: null, _offroadShown: false, _low: false,
       _pass: { road: '', building: '', until: 0 },
       amb: { barkAt: 2.5, carAt: 4, chatAt: 4, hornAt: 12 },
+      home: homeState,
     };
     const keys = { gas: false, brake: false, left: false, right: false, hand: false };
     const DOG_MAX = 16.5;
@@ -112,16 +136,16 @@
     };
     const desiredCamRot = () => (camMode === 'heading' ? -Math.PI / 2 - activeActor().h : 0);
     const updateCamButton = () => {
-      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? (game.actor === 'dog' ? 'DOG UP' : 'CAR UP') : 'NORTH UP';
+      if (el.camLabel) el.camLabel.textContent = camMode === 'heading' ? (game.actor === 'dog' ? t('camDog') : t('camCar')) : t('camNorth');
     };
     const updateDogButton = () => {
       const dogOn = game.actor === 'dog';
-      if (el.dogLabel) el.dogLabel.textContent = dogOn ? 'CAR' : 'DOG';
+      if (el.dogLabel) el.dogLabel.textContent = dogOn ? t('carBtn') : t('dogBtn');
       if (el.btnDog) {
         el.btnDog.classList.toggle('active', dogOn);
         el.btnDog.setAttribute('aria-pressed', dogOn ? 'true' : 'false');
-        el.btnDog.title = dogOn ? 'Get back in the car (E)' : 'Take Biscuit for a walk (E)';
-        el.btnDog.setAttribute('aria-label', dogOn ? 'Get back in the car' : 'Take Biscuit for a walk');
+        el.btnDog.title = dogOn ? t('titleDogBack') : t('titleDogWalk');
+        el.btnDog.setAttribute('aria-label', dogOn ? t('titleDogBack') : t('titleDogWalk'));
       }
     };
     const toggleCamera = () => {
@@ -136,7 +160,7 @@
     } catch (_) { /* ignore */ }
     game.view = viewMode;
     const updateViewButton = () => {
-      if (el.viewLabel) el.viewLabel.textContent = viewMode === 'fpv' ? 'FPV VIEW' : 'TOP VIEW';
+      if (el.viewLabel) el.viewLabel.textContent = viewMode === 'fpv' ? t('viewFpv') : t('viewTop');
       if (el.btnView) {
         el.btnView.classList.toggle('active', viewMode === 'fpv');
         el.btnView.setAttribute('aria-pressed', viewMode === 'fpv' ? 'true' : 'false');
@@ -148,10 +172,10 @@
       try { localStorage.setItem(C.VIEW_KEY, viewMode); } catch (_) { /* ignore */ }
       updateViewButton();
       if (game.state !== 'menu') {
-        const camName = game.actor === 'dog' ? "Biscuit's-eye camera" : 'Driver camera';
+        const camName = game.actor === 'dog' ? t('camDog') : t('camDriver');
         showToast(viewMode === 'fpv'
-          ? `<strong>FIRST-PERSON VIEW</strong><span>${camName} — press <b>V</b> for top-down</span>`
-          : '<strong>TOP-DOWN VIEW</strong><span>Map camera — press <b>V</b> for first person</span>', '', 1700);
+          ? t('toastFirstPerson', { cam: camName })
+          : t('toastTopDown'), '', 1700);
       }
     };
     const ZOOM_STEP = 1.65, ZOOM_MAX = 2.2;
@@ -177,8 +201,8 @@
     };
     const zoomToast = () => {
       const atMin = zoomMult <= minZoomMult() + 1e-4;
-      const label = atMin ? 'WHOLE TOWN' : `${Math.round(zoomMult * 100)}%`;
-      showToast(`<strong>ZOOM</strong><span>${label}</span>`, '', 900);
+      const label = atMin ? t('zoomWhole') : `${Math.round(zoomMult * 100)}%`;
+      showToast(`<strong>${t('zoomTitle')}</strong><span>${label}</span>`, '', 900);
     };
     const changeZoom = (dir) => {
       const min = minZoomMult();
@@ -229,6 +253,94 @@
       game.shake = game.shake > targetShake ? Math.max(targetShake, game.shake - dt * 32) : damp(game.shake, targetShake, 6, dt);
     };
 
+    // ── home, music and language controls ─────────────────────────────────
+    function updateHomeUi() {
+      if (el.homeNow) el.homeNow.textContent = game.home.label;
+    }
+
+    function persistHome() {
+      try { localStorage.setItem(C.HOME_KEY, JSON.stringify(game.home)); } catch (_) { /* ignore */ }
+    }
+
+    function setHomeHere() {
+      if (game.state !== 'playing' && game.state !== 'paused') return;
+      const actor = activeActor();
+      const near = W.nearestRoad(actor.x, actor.y, 1);
+      const onRoad = near && near.d <= Math.max(12, C.ROAD_WIDTHS[near.cls] / 2 + 6);
+      const label = onRoad && near.name ? roadDisplayName(near.name) : t('customSpot');
+      game.home = { x: actor.x, y: actor.y, h: actor.h, label };
+      persistHome();
+      updateHomeUi();
+      sound.click();
+      if (game.state === 'playing') {
+        showToast(`<strong>${t('toastHomeSetTitle')}</strong><span>${escapeHtml(t('toastHomeSetSub', { label }))}</span>`, '', 2200);
+      }
+    }
+
+    function populateMusicSelects() {
+      const opts = [0, 1, 2, -1].map((i) => ({
+        value: String(i),
+        label: i < 0 ? t('trackOff') : t('track' + i),
+      }));
+      document.querySelectorAll('.music-select').forEach((sel) => {
+        sel.innerHTML = '';
+        for (const o of opts) {
+          const opt = document.createElement('option');
+          opt.value = o.value; opt.textContent = o.label;
+          sel.appendChild(opt);
+        }
+        sel.value = String(sound.trackIndex);
+      });
+    }
+
+    function updateLangButtons() {
+      const label = t('langSwitch');
+      [el.btnLangMenu, el.btnLangPause].forEach((b) => { if (b) b.textContent = label; });
+    }
+
+    function applyLanguage() {
+      HD.i18n.applyStatic();
+      populateMusicSelects();
+      updateLangButtons();
+      updateSoundButton();
+      updateCamButton();
+      updateDogButton();
+      updateViewButton();
+      updateBestUi();
+      updateHomeUi();
+      if (game.state === 'playing' || game.state === 'paused' || game.state === 'gameover') {
+        applyModeHud();
+        refreshMission();
+        if (game.state === 'paused') updatePauseText();
+        if (game.state === 'gameover') updateOverText();
+        updateHudLive();
+      }
+    }
+
+    function setMusicTrack(i) {
+      sound.ensure();
+      const idx = sound.setTrack(i);
+      populateMusicSelects();
+      if (game.state !== 'menu') {
+        const name = idx < 0 ? t('trackOff') : t('track' + idx);
+        showToast(`<strong>${t('trackToast', { name })}</strong>`, '', 1200);
+      }
+    }
+
+    function cycleMusic() {
+      sound.ensure();
+      const idx = sound.nextTrack();
+      populateMusicSelects();
+      const name = idx < 0 ? t('trackOff') : t('track' + idx);
+      showToast(`<strong>${t('trackToast', { name })}</strong>`, '', 1200);
+    }
+
+    function toggleLanguage() {
+      HD.i18n.toggle();
+      sound.click();
+      if (game.state === 'playing') showToast(`<strong>${t('toastLangSet', { name: HD.i18n.lang === 'pl' ? 'Polski' : 'English' })}</strong>`, '', 1200);
+    }
+
     // ── toast ──────────────────────────────────────────────────────────────
     function showToast(html, cls = '', duration = 2400) {
       clearTimeout(toastTimer);
@@ -242,8 +354,8 @@
 
     // ── best / labels ──────────────────────────────────────────────────────
     function updateBestUi() {
-      el.briefBest.textContent = best.score > 0 ? `${fmtInt(best.score)} pts · ${best.deliveries} drops` : '—';
-      el.briefPoliceBest.textContent = bestPolice.score > 0 ? `${fmtInt(bestPolice.score)} pts · ${fmtTime(bestPolice.timeLeft)} left` : '—';
+      el.briefBest.textContent = best.score > 0 ? t('bestShiftFmt', { score: fmtInt(best.score), drops: best.deliveries }) : '—';
+      el.briefPoliceBest.textContent = bestPolice.score > 0 ? t('bestPursuitFmt', { score: fmtInt(bestPolice.score), time: fmtTime(bestPolice.timeLeft) }) : '—';
       if (game.mode === 'police') el.overBest.textContent = fmtInt(bestPolice.score);
       else el.overBest.textContent = fmtInt(best.score);
     }
@@ -355,10 +467,10 @@
       game._low = low;
       if (police) {
         el.missionCard.className = `mission-card police${low ? ' low' : ''}`;
-        el.missionTag.textContent = 'SUSPECT';
-        el.missionName.textContent = game.suspect ? 'Getaway car' : '—';
-        setText(el.tbTag, 'SUSPECT');
-        setText(el.tbName, 'Getaway car');
+        el.missionTag.textContent = t('tagSuspect');
+        el.missionName.textContent = game.suspect ? t('getawayCar') : '—';
+        setText(el.tbTag, t('tagSuspect'));
+        setText(el.tbName, t('getawayCar'));
         el.targetBadge.classList.remove('carry', 'pickup');
         el.targetBadge.classList.add('police');
         badgeWidth = el.targetBadge.offsetWidth || badgeWidth;
@@ -367,16 +479,16 @@
       el.targetBadge.classList.remove('police');
       if (!shift) {
         el.missionCard.className = 'mission-card free';
-        el.missionTag.textContent = 'FREE ROAM';
-        el.missionName.textContent = 'Explore Hrubieszów';
+        el.missionTag.textContent = t('modeFree');
+        el.missionName.textContent = t('exploreTown');
         el.targetBadge.classList.remove('carry', 'pickup');
         return;
       }
       const carry = game.phase === 'carry';
       el.missionCard.className = `mission-card ${carry ? 'carry' : 'pickup'}${low ? ' low' : ''}`;
-      el.missionTag.textContent = carry ? 'DROP OFF' : 'PICK UP';
+      el.missionTag.textContent = carry ? t('tagDropOff') : t('tagPickUp');
       el.missionName.textContent = game.targetPlace ? game.targetPlace.name : '—';
-      setText(el.tbTag, carry ? 'DROP OFF' : 'PICK UP');
+      setText(el.tbTag, carry ? t('tagDropOff') : t('tagPickUp'));
       setText(el.tbName, game.targetPlace ? game.targetPlace.name : '');
       el.targetBadge.classList.toggle('carry', carry);
       el.targetBadge.classList.toggle('pickup', !carry);
@@ -419,8 +531,8 @@
     function updateSoundButton() {
       el.btnSound.classList.toggle('muted', sound.muted);
       el.btnSound.setAttribute('aria-pressed', sound.muted ? 'true' : 'false');
-      el.btnSound.title = sound.muted ? 'Unmute (M)' : 'Mute (M)';
-      setText(el.soundLabel, sound.muted ? 'MUTED' : 'SOUND ON');
+      el.btnSound.title = sound.muted ? t('titleSoundOff') : t('titleSoundOn');
+      setText(el.soundLabel, sound.muted ? t('soundMuted') : t('soundOn'));
     }
     function toggleSound() {
       sound.ensure();
@@ -443,14 +555,17 @@
       if (!onRoad !== car.offroad) car.offroad = !onRoad;
 
       const speedAbs = Math.min(C.MAX_SPEED, Math.abs(vf));
-      const limit = 0.56 / (1 + speedAbs * 0.16 + speedAbs * speedAbs * 0.004);
+      // Gentle, speed-sensitive steering: smaller max lock, smoother input and a
+      // much tighter lock-off as speed rises so turns feel calm and predictable.
+      const limit = 0.48 / (1 + speedAbs * 0.21 + speedAbs * speedAbs * 0.0085);
       const steerTarget = ((k.right ? 1 : 0) - (k.left ? 1 : 0)) * limit;
-      car.steer = damp(car.steer, steerTarget, 9, dt);
+      car.steer = damp(car.steer, steerTarget, 6.2, dt);
+      const steerAmt = clamp(Math.abs(car.steer) / 0.48, 0, 1);
 
       // Yaw from the bicycle model, then express the old velocity in the new frame.
       // A turn that would swing the body into a building is refused, so the car can
       // scrape along walls instead of rotating into them and getting wedged.
-      const yawRate = (vf / C.WHEELBASE) * Math.tan(car.steer) * (k.hand ? 1.18 : 1);
+      const yawRate = (vf / C.WHEELBASE) * Math.tan(car.steer) * (k.hand ? 1.04 : 0.9);
       const newH = car.h + yawRate * dt;
       if (!W.hitsBuilding(car.x, car.y, newH)) car.h = newH;
       c = Math.cos(car.h); s = Math.sin(car.h); rx = -s; ry = c;
@@ -474,8 +589,10 @@
         }
       }
       if (k.hand) accel -= Math.sign(vf) * Math.min(Math.abs(vf) / dt, 7.5);
-
-      let drag = 0.42 + 0.092 * Math.abs(vf);
+      // Ease off the throttle and add cornering drag while steering so the car
+      // naturally slows into bends instead of snapping round at full speed.
+      if (thr && steerAmt > 0.05) accel *= 1 - Math.min(0.45, steerAmt * 0.55);
+      let drag = 0.42 + 0.092 * Math.abs(vf) + steerAmt * Math.abs(vf) * 0.055 + steerAmt * 1.4;
       if (!onRoad) { accel *= 0.5; drag *= 2.15; }
       vf += accel * dt;
       const dv = drag * dt;
@@ -484,7 +601,7 @@
       if (vf > cap) vf = Math.max(cap, vf - 28 * dt);
       if (vf < -11.5) vf = Math.min(-11.5, vf + 28 * dt);
 
-      const grip = k.hand ? 1.15 : onRoad ? 8.8 : 4.8;
+      const grip = k.hand ? 1.1 : onRoad ? 9.4 : 5.2;
       vr *= Math.exp(-grip * dt);
 
       car.vx = c * vf + rx * vr;
@@ -519,7 +636,7 @@
         if (edge && game.time - (game._edgeAt || -10) > 2.6) {
           game._edgeAt = game.time;
           car.vx *= 0.5; car.vy *= 0.5;
-          showToast('<strong>EDGE OF TOWN</strong><span>Turn back into Hrubieszów</span>', 'warn', 1600);
+          showToast(`<strong>${t('toastEdgeTitle')}</strong><span>${t('toastEdgeSub')}</span>`, 'warn', 1600);
         }
         car.x = cx; car.y = cy;
       }
@@ -576,7 +693,7 @@
       d.distract = null; d.bubble = '';
       d.excited = Math.max(d.excited || 0, 0.85);
       d.nextDistractAt = game.time + 10 + Math.random() * 8;
-      if (note) showToast(`<strong>BISCUIT</strong><span>${escapeHtml(note)}</span>`, '', 1700);
+      if (note) showToast(`<strong>${t('toastBall')}</strong><span>${escapeHtml(note)}</span>`, '', 1700);
     }
 
     function startDistraction(d) {
@@ -597,12 +714,12 @@
         const pick = cands[Math.floor(Math.random() * Math.min(3, cands.length))].a;
         animals.startle(pick, time);
         const meta = {
-          squirrel: ['SQUIRREL!', 'Squirrel! Must chase. Official business.', 'SQUIRREL!'],
-          cat: ['CAT!', 'A cat! Biscuit would like to say hello. Loudly.', 'CAT!'],
-          pigeon: ['PIGEON!', 'A pigeon! Feathers! Must investigate.', 'PIGEON!'],
-          butterfly: ['BUTTERFLY!', 'Fascinating. Absolutely fascinating.', 'BUTTERFLY!'],
-          dog: ['NEW FRIEND!', 'Another dog! Play bow activated.', 'NEW FRIEND!'],
-        }[pick.species] || ['SOMETHING!', 'Something moved!', 'SOMETHING!'];
+          squirrel: [t('dSquirrelTitle'), t('dSquirrelToast'), t('dSquirrelBubble')],
+          cat: [t('dCatTitle'), t('dCatToast'), t('dCatBubble')],
+          pigeon: [t('dPigeonTitle'), t('dPigeonToast'), t('dPigeonBubble')],
+          butterfly: [t('dButterflyTitle'), t('dButterflyToast'), t('dButterflyBubble')],
+          dog: [t('dFriendTitle'), t('dFriendToast'), t('dFriendBubble')],
+        }[pick.species] || [t('dSomethingTitle'), t('dSomethingToast'), t('dSomethingBubble')];
         d.distract = { kind: 'chase', target: pick, t: 0, max: 5.2, label: meta[2] };
         d.bubble = meta[2];
         d.excited = 1;
@@ -617,24 +734,24 @@
         const tx = d.x + Math.cos(ang) * r, ty = d.y + Math.sin(ang) * r;
         if (!W.hitsBuildingCircle(tx, ty, 0.7)) {
           d.distract = { kind: 'sniff', tx, ty, t: 0, max: 24, phase: 'go' };
-          d.bubble = 'SMELLS GOOD!';
+          d.bubble = t('dSmellBubble');
           d.excited = 0.9;
-          showToast('<strong>WHAT&#39;S THAT SMELL?</strong><span>Biscuit has locked on to a very good spot</span>', '', 2400);
+          showToast(`<strong>${t('dSmellTitle')}</strong><span>${t('dSmellToast')}</span>`, '', 2400);
           return;
         }
       }
       if (roll < 0.95) {
         d.distract = { kind: 'tail', t: 0, max: 2.4 };
-        d.bubble = 'CHASING TAIL!';
+        d.bubble = t('dTailBubble');
         d.excited = 1;
-        showToast('<strong>CHASING HIS TAIL</strong><span>Almost got it. Almost.</span>', '', 2200);
+        showToast(`<strong>${t('dTailTitle')}</strong><span>${t('dTailToast')}</span>`, '', 2200);
         return;
       }
       d.distract = { kind: 'zoom', t: 0, max: 2.8, ang: d.h + (Math.random() - 0.5) * 2 };
-      d.bubble = 'ZOOMIES!';
+      d.bubble = t('dZoomBubble');
       d.excited = 1;
       sound.ensure(); sound.bark();
-      showToast('<strong>ZOOMIES!</strong><span>Hold on to the leash</span>', '', 2200);
+      showToast(`<strong>${t('dZoomTitle')}</strong><span>${t('dZoomToast')}</span>`, '', 2200);
     }
 
     function updateDogPhysics(dt) {
@@ -652,9 +769,9 @@
             const dd = Math.hypot(dx, dy);
             if (dd < 1.25) {
               const what = dis.label.replace('!', '');
-              const msg = a.species === 'dog' ? 'Biscuit made a new friend!'
-                : a.species === 'butterfly' ? `${what} fluttered away. Biscuit is delighted.`
-                : `${what} got away! Biscuit is fine.`;
+              const msg = a.species === 'dog' ? t('dFriendMade')
+                : a.species === 'butterfly' ? t('dFlutter', { what })
+                : t('dGotAway', { what });
               endDistraction(d, msg);
             } else {
               const want = Math.atan2(dy, dx);
@@ -673,14 +790,14 @@
           if (dis.phase === 'sniff') {
             d.speed = damp(d.speed, 0, 14, dt);
             d.h = wrapAngle(d.h + Math.sin(time * 2.4) * 0.5 * dt);
-            if (dis.t > dis.max) endDistraction(d, '10/10 smell. Would sniff again.');
+            if (dis.t > dis.max) endDistraction(d, t('dSmellEnd'));
             auto = true;
           } else {
             const dx = dis.tx - d.x, dy = dis.ty - d.y;
             const dd = Math.hypot(dx, dy);
             if (dd < 1.35) {
               dis.phase = 'sniff'; dis.t = 0; dis.max = 2.4;
-              d.bubble = 'SNIFF SNIFF!';
+              d.bubble = t('dSniffBubble');
               d.speed *= 0.2;
               auto = true;
             } else if (dis.t > 8) {
@@ -695,7 +812,7 @@
         } else if (dis.kind === 'tail') {
           d.speed = damp(d.speed, 0, 14, dt);
           d.h = wrapAngle(d.h + 10.8 * dt);
-          if (dis.t > dis.max) endDistraction(d, 'Dizzy. Worth it.');
+          if (dis.t > dis.max) endDistraction(d, t('dDizzy'));
           auto = true;
         } else if (dis.kind === 'zoom') {
           const want = dis.ang + dis.t * 2.7;
@@ -706,14 +823,14 @@
         }
       }
       if (auto && (k.brake || k.hand)) {
-        endDistraction(d, 'Biscuit, stay!');
+        endDistraction(d, t('dStay'));
         auto = false;
       }
       if (!d.distract) auto = false;
 
       if (!auto) {
         const steer = (k.right ? 1 : 0) - (k.left ? 1 : 0);
-        const turnRate = 2.9 + 3.3 / (1 + Math.abs(d.speed) * 0.2);
+        const turnRate = 2.2 + 2.2 / (1 + Math.abs(d.speed) * 0.24);
         if (steer) d.h = wrapAngle(d.h + steer * turnRate * dt);
         const thr = k.gas ? 1 : 0;
         const brk = k.brake || k.hand ? 1 : 0;
@@ -798,14 +915,14 @@
         game._lastX = dog.x; game._lastY = dog.y;
         game._skidPrev = null;
         sound.ensure(); sound.bark();
-        showToast('<strong>BISCUIT OFF THE LEASH</strong><span>Cavalier King Charles Spaniel — run anywhere, E back in the car</span>', '', 2800);
+        showToast(`<strong>${t('toastDogOffTitle')}</strong><span>${t('toastDogOffSub')}</span>`, '', 2800);
       } else {
         dog.distract = null; dog.bubble = '';
         dog.speed = 0; dog.vx = 0; dog.vy = 0; dog.sit = 0;
         game.actor = 'car';
         game._lastX = car.x; game._lastY = car.y;
         sound.click();
-        showToast('<strong>BACK IN THE CAR</strong><span>Biscuit hops in — press E to walk again</span>', '', 1800);
+        showToast(`<strong>${t('toastBackCarTitle')}</strong><span>${t('toastBackCarSub')}</span>`, '', 1800);
       }
       resetKeys();
       const actor = activeActor();
@@ -830,7 +947,7 @@
         game._routeTimer = 0.4;
         game.bursts.push({ x: picked.x, y: picked.y, t: game.time, color: '#ffc857' });
         sound.pickup();
-        showToast(`<strong>PARCEL COLLECTED</strong><span>Deliver to <b>${escapeHtml(game.targetPlace.name)}</b></span>`, 'cyan', 2600);
+        showToast(t('toastParcel', { name: escapeHtml(game.targetPlace.name) }), 'cyan', 2600);
         return;
       }
 
@@ -849,7 +966,7 @@
       game.bursts.push({ x: dropped.x, y: dropped.y, t: game.time, color: '#5de4d3' });
       spawnSparks(dropped.x, dropped.y, 16, '#5de4d3', 7);
       sound.deliver();
-      showToast(`<strong>DELIVERED</strong><span class="pts">+${fmtInt(earned)} pts</span><span class="time">+${bonusTime}s</span><span>· ${escapeHtml(dropped.name)}</span>`, 'good', 2800);
+      showToast(t('toastDelivered', { pts: fmtInt(earned), time: bonusTime, name: escapeHtml(dropped.name) }), 'good', 2800);
 
       if (!choosePickup(game.lastDropIndex)) {
         refreshMission();
@@ -1067,7 +1184,7 @@
             game.bursts.push({ x: mx, y: my, t: game.time, color: '#ff5a4a' });
             if (s.health <= 0) { endPolice(true); return; }
             el.pursuitFill.style.width = `${(s.health / s.maxHealth * 100).toFixed(1)}%`;
-            showToast(`<strong>RAM!</strong><span>Suspect integrity <b>${s.health}%</b></span>`, 'warn', 1300);
+            showToast(t('toastRam', { hp: s.health }), 'warn', 1300);
           }
         }
       }
@@ -1099,19 +1216,9 @@
         bestPolice = { score: game.score, timeLeft };
         saveBestPolice();
       }
-      el.overKicker.textContent = caught ? 'PURSUIT COMPLETE' : "TIME'S UP";
-      el.overTitle.textContent = caught ? 'SUSPECT CAUGHT' : 'SUSPECT ESCAPED';
-      el.overScoreLabel.textContent = 'FINAL SCORE';
-      el.overScore.textContent = fmtInt(game.score);
-      el.newBest.textContent = 'NEW BEST PURSUIT';
-      el.newBest.classList.toggle('hidden', !isNew);
-      el.overStat1Label.textContent = caught ? 'TIME LEFT' : 'RAM HITS';
-      el.overDeliveries.textContent = caught ? fmtTime(timeLeft) : String(game.ramHits);
-      el.overDistance.textContent = `${(game.stats.distance / 1000).toFixed(1)} km`;
-      el.overTop.textContent = `${Math.round(game.stats.topSpeed)} km/h`;
-      el.overStat4Label.textContent = 'BEST PURSUIT';
-      el.overBest.textContent = fmtInt(bestPolice.score);
-      el.btnAgain.querySelector('span').textContent = 'PURSUIT AGAIN';
+      game._overState = { mode: 'police', caught, timeLeft };
+      game._newBest = isNew;
+      updateOverText();
       app.dataset.state = 'gameover';
       el.over.classList.remove('hidden');
       el.pause.classList.add('hidden');
@@ -1121,32 +1228,34 @@
       updateBestUi();
     }
 
-    // ── respawn at home (ul. Różana 5) ─────────────────────────────────────
+    // ── respawn at the player's chosen home ────────────────────────────────
     function respawnHome() {
       if (game.state !== 'playing') return;
-      const home = W.home;
-      const sp = home && home.spawn;
-      if (!sp) return;
+      const home = game.home || DEFAULT_HOME;
+      if (!home) return;
       if (game.actor === 'dog') {
         const d = game.dog;
-        d.x = 305.0; d.y = 801.4; d.h = 0.15;
-        if (W.hitsBuildingCircle(d.x, d.y, 0.6)) { d.x = 304.0; d.y = 801.2; }
+        d.x = home.x; d.y = home.y; d.h = home.h;
+        if (W.hitsBuildingCircle(d.x, d.y, 0.6)) {
+          const sp = findDogSpot(home.x, home.y, home.h);
+          d.x = sp.x; d.y = sp.y;
+        }
         d.vx = 0; d.vy = 0; d.speed = 0; d.sit = 0; d.distract = null; d.bubble = '';
         d.nextDistractAt = game.time + 6 + Math.random() * 6;
         game._lastX = d.x; game._lastY = d.y;
         game.cam.x = d.x; game.cam.y = d.y;
         sound.click();
-        showToast(`<strong>HOME</strong><span>Biscuit is home at ul. ${escapeHtml(home.name)}</span>`, '', 1600);
+        showToast(`<strong>${t('toastHomeTitle')}</strong><span>${escapeHtml(t('toastHomeDog', { label: home.label }))}</span>`, '', 1600);
         return;
       }
       const car = game.car;
-      car.x = sp.x; car.y = sp.y; car.h = sp.h;
+      car.x = home.x; car.y = home.y; car.h = home.h;
       car.vx = 0; car.vy = 0; car.steer = 0; car.speed = 0; car.vf = 0;
-      car.offroad = false; car.near = W.nearestRoad(sp.x, sp.y, 16);
+      car.offroad = false; car.near = W.nearestRoad(car.x, car.y, 16);
       game.shake = 0; game._skidPrev = null;
       game.cam.x = car.x; game.cam.y = car.y;
       sound.click();
-      showToast(`<strong>HOME</strong><span>ul. ${escapeHtml(home.name)} — respawned home</span>`, '', 1600);
+      showToast(`<strong>${t('toastHomeTitle')}</strong><span>${escapeHtml(t('toastHomeCar', { label: home.label }))}</span>`, '', 1600);
     }
 
     // ── reset car to nearest road ──────────────────────────────────────────
@@ -1161,7 +1270,7 @@
         game._lastX = d.x; game._lastY = d.y;
         game.cam.x = d.x; game.cam.y = d.y;
         sound.click();
-        showToast('<strong>BACK TO THE CAR</strong><span>Biscuit trots back to the bumper</span>', '', 1500);
+        showToast(`<strong>${t('toastBackBumperTitle')}</strong><span>${t('toastBackBumperSub')}</span>`, '', 1500);
         return;
       }
       const car = game.car;
@@ -1177,7 +1286,7 @@
       car.offroad = false; car.near = near;
       game.shake = 0; game._skidPrev = null;
       sound.click();
-      showToast(`<strong>BACK ON THE ROAD</strong><span>${escapeHtml(roadDisplayName(near.name))}</span>`, '', 1500);
+      showToast(`<strong>${t('toastResetRoadTitle')}</strong><span>${escapeHtml(roadDisplayName(near.name))}</span>`, '', 1500);
     }
 
     // ── HUD updates ────────────────────────────────────────────────────────
@@ -1198,7 +1307,7 @@
       const kmh = Math.round((actor.speed || 0) * 3.6);
       setText(el.speed, String(kmh));
       let gear = 'N';
-      if (dogOn) gear = 'DOG';
+      if (dogOn) gear = HD.i18n.lang === 'pl' ? 'PIES' : 'DOG';
       else if (actor.vf < -0.4) gear = 'R';
       else if (kmh > 2) gear = String(Math.min(5, Math.floor(kmh / 24) + 1));
       setText(el.gear, gear);
@@ -1210,14 +1319,14 @@
         const near = W.nearestRoad(actor.x, actor.y, 1);
         const onStreet = near && near.d <= C.ROAD_WIDTHS[near.cls] / 2 + 1.2;
         street = actor.distract
-          ? 'On a mission · Hrubieszów'
-          : onStreet ? roadDisplayName(near.name) : 'Grass & gardens · Hrubieszów';
+          ? t('onMission')
+          : onStreet ? roadDisplayName(near.name) : t('grassGardens');
       } else {
         const info = actor.near;
-        street = info && info.d <= 16 ? roadDisplayName(info.name) : 'Off-road · Hrubieszów';
+        street = info && info.d <= 16 ? roadDisplayName(info.name) : t('offRoad');
       }
       setText(el.street, street);
-      setText(el.odo, `${(game.stats.distance / 1000).toFixed(1)} KM DRIVEN`);
+      setText(el.odo, t('odoFmt', { km: (game.stats.distance / 1000).toFixed(1) }));
 
       const warn = !dogOn && !!actor.offroad;
       if (warn !== game._offroadShown) {
@@ -1256,7 +1365,7 @@
       const roadName = onRoad && near.name ? near.name : '';
       if (roadName && roadName !== pass.road) {
         pass.road = roadName;
-        showPassing(`NOW ON · ${roadDisplayName(roadName)}`);
+        showPassing(t('nowOn', { name: roadDisplayName(roadName) }));
         el.street.classList.remove('pulse');
         void el.street.offsetWidth;
         el.street.classList.add('pulse');
@@ -1274,7 +1383,7 @@
         const key = `${best.name}|${best.x.toFixed(1)}`;
         if (key !== pass.building) {
           pass.building = key;
-          showPassing(`PASSING · ${best.name.toUpperCase()}`);
+          showPassing(t('passingLandmark', { name: best.name.toUpperCase() }));
           if (sound.passTone) sound.passTone();
         }
       } else if (pass.building) {
@@ -1387,6 +1496,71 @@
       document.querySelectorAll('#touch button.active').forEach((b) => b.classList.remove('active'));
     }
 
+    function applyModeHud() {
+      if (game.mode === 'police') {
+        el.modeLabel.textContent = t('modePolice');
+        el.scoreLabel.textContent = t('labelScore');
+        el.deliveriesLabel.textContent = t('labelRamHits');
+        el.timerLabel.textContent = t('labelPursuitLeft');
+      } else if (game.mode === 'shift') {
+        el.modeLabel.textContent = t('modeShift');
+        el.scoreLabel.textContent = t('labelScore');
+        el.deliveriesLabel.textContent = t('labelDeliveries');
+        el.timerLabel.textContent = t('labelShiftLeft');
+      } else {
+        el.modeLabel.textContent = t('modeFree');
+        el.scoreLabel.textContent = t('labelDistance');
+        el.deliveriesLabel.textContent = t('labelTopSpeed');
+        el.timerLabel.textContent = t('labelShiftLeft');
+      }
+    }
+
+    function updatePauseText() {
+      if (game.mode === 'police') {
+        el.pauseKicker.textContent = t('kickerPursuitHold');
+        el.pauseCopy.textContent = t('copyPursuitHold');
+        el.btnPauseRestart.querySelector('span').textContent = t('btnRestartPursuit');
+      } else if (game.mode === 'shift') {
+        el.pauseKicker.textContent = t('kickerBreath');
+        el.pauseCopy.textContent = t('copyShiftPaused');
+        el.btnPauseRestart.querySelector('span').textContent = t('btnRestartShift');
+      } else {
+        el.pauseKicker.textContent = t('kickerBreath');
+        el.pauseCopy.textContent = t('copyFreePaused');
+        el.btnPauseRestart.querySelector('span').textContent = t('btnRestart');
+      }
+    }
+
+    function updateOverText() {
+      const os = game._overState || { mode: game.mode };
+      if (os.mode === 'police') {
+        const caught = !!os.caught;
+        el.overKicker.textContent = caught ? t('overPursuitComplete') : t('overTimeUp');
+        el.overTitle.textContent = caught ? t('overSuspectCaught') : t('overSuspectEscaped');
+        el.overScoreLabel.textContent = t('overFinalScore');
+        el.newBest.textContent = t('overNewBestPursuit');
+        el.overStat1Label.textContent = caught ? t('overTimeLeft') : t('labelRamHits');
+        el.overDeliveries.textContent = caught ? fmtTime(os.timeLeft || 0) : String(game.ramHits);
+        el.overStat4Label.textContent = t('overBestPursuit');
+        el.overBest.textContent = fmtInt(bestPolice.score);
+        el.btnAgain.querySelector('span').textContent = t('btnPursuitAgain');
+      } else {
+        el.overKicker.textContent = t('overTimeUp');
+        el.overTitle.textContent = t('overShiftOver');
+        el.overScoreLabel.textContent = t('overFinalScore');
+        el.newBest.textContent = t('overNewBestShift');
+        el.overStat1Label.textContent = t('labelDeliveries');
+        el.overDeliveries.textContent = String(game.deliveries);
+        el.overStat4Label.textContent = t('overBestShift');
+        el.overBest.textContent = fmtInt(best.score);
+        el.btnAgain.querySelector('span').textContent = t('btnAgain');
+      }
+      el.overScore.textContent = fmtInt(game.score);
+      el.newBest.classList.toggle('hidden', !game._newBest);
+      el.overDistance.textContent = `${(game.stats.distance / 1000).toFixed(1)} km`;
+      el.overTop.textContent = `${Math.round(game.stats.topSpeed)} km/h`;
+    }
+
     function showMenu() {
       game.state = 'menu'; game.mode = 'menu'; game.phase = null; game.target = null; game.targetPlace = null; game.route = null;
       game.suspect = null; game.ramHits = 0;
@@ -1473,13 +1647,10 @@
       el.speedFill.style.width = '0%';
       setText(el.speed, '0');
       setText(el.gear, 'N');
-      setText(el.odo, '0.0 KM DRIVEN');
+      setText(el.odo, t('odoFmt', { km: '0.0' }));
+      applyModeHud();
 
       if (mode === 'shift') {
-        el.modeLabel.textContent = 'COURIER SHIFT';
-        el.scoreLabel.textContent = 'SCORE';
-        el.deliveriesLabel.textContent = 'DELIVERIES';
-        el.timerLabel.textContent = 'SHIFT LEFT';
         setText(el.score, '0');
         setText(el.deliveries, '0');
         choosePickup(-1);
@@ -1494,12 +1665,8 @@
           snapCamera();
         }
         updateTimerHud(C.SHIFT_START);
-        showToast('<strong>SHIFT STARTED</strong><span>Pick up the parcel — the clock is running.</span>', '', 2800);
+        showToast(t('toastShiftStarted'), '', 2800);
       } else if (mode === 'police') {
-        el.modeLabel.textContent = 'POLICE PURSUIT';
-        el.scoreLabel.textContent = 'SCORE';
-        el.deliveriesLabel.textContent = 'RAM HITS';
-        el.timerLabel.textContent = 'PURSUIT LEFT';
         setText(el.score, '0');
         setText(el.deliveries, '0');
         game.suspect = spawnSuspect();
@@ -1515,17 +1682,13 @@
           snapCamera();
         }
         updateTimerHud(C.PURSUIT_TIME);
-        showToast('<strong>PURSUIT STARTED</strong><span>Ram the getaway car to end the chase.</span>', 'warn', 3200);
+        showToast(t('toastPursuitStarted'), 'warn', 3200);
       } else {
-        el.modeLabel.textContent = 'FREE ROAM';
-        el.scoreLabel.textContent = 'DISTANCE';
-        el.deliveriesLabel.textContent = 'TOP SPEED';
-        el.timerLabel.textContent = 'SHIFT LEFT';
         setText(el.score, '0.00 km');
         setText(el.deliveries, '0 km/h');
         refreshMission();
         setText(el.missionDist, '');
-        showToast('<strong>FREE ROAM</strong><span>No clock. No parcels. Just drive.</span>', '', 3000);
+        showToast(t('toastFreeRoam'), '', 3000);
       }
       lastFrame = performance.now();
     }
@@ -1536,19 +1699,10 @@
       app.dataset.state = 'paused';
       resetKeys();
       sound.silence();
-      if (game.mode === 'police') {
-        el.pauseKicker.textContent = 'PURSUIT ON HOLD';
-        el.pauseCopy.textContent = 'The chase is paused. The suspect will wait.';
-        el.btnPauseRestart.querySelector('span').textContent = 'RESTART PURSUIT';
-      } else if (game.mode === 'shift') {
-        el.pauseKicker.textContent = 'TAKE A BREATH';
-        el.pauseCopy.textContent = 'The clock is stopped. Hrubieszów will wait.';
-        el.btnPauseRestart.querySelector('span').textContent = 'RESTART SHIFT';
-      } else {
-        el.pauseKicker.textContent = 'TAKE A BREATH';
-        el.pauseCopy.textContent = 'Free roam is on hold. The streets will wait.';
-        el.btnPauseRestart.querySelector('span').textContent = 'RESTART';
-      }
+      updatePauseText();
+      updateHomeUi();
+      populateMusicSelects();
+      updateLangButtons();
       el.pause.classList.remove('hidden');
     }
     function resumeGame() {
@@ -1576,19 +1730,9 @@
         best = { score: game.score, deliveries: game.deliveries };
         saveBest();
       }
-      el.overKicker.textContent = "TIME'S UP";
-      el.overTitle.textContent = 'SHIFT OVER';
-      el.overScoreLabel.textContent = 'FINAL SCORE';
-      el.newBest.textContent = 'NEW BEST SHIFT';
-      el.overStat1Label.textContent = 'DELIVERIES';
-      el.overStat4Label.textContent = 'BEST SHIFT';
-      el.btnAgain.querySelector('span').textContent = 'DRIVE AGAIN';
-      el.overScore.textContent = fmtInt(game.score);
-      el.newBest.classList.toggle('hidden', !isNew);
-      el.overDeliveries.textContent = String(game.deliveries);
-      el.overDistance.textContent = `${(game.stats.distance / 1000).toFixed(1)} km`;
-      el.overTop.textContent = `${Math.round(game.stats.topSpeed)} km/h`;
-      el.overBest.textContent = fmtInt(best.score);
+      game._overState = { mode: 'shift' };
+      game._newBest = isNew;
+      updateOverText();
       app.dataset.state = 'gameover';
       el.over.classList.remove('hidden');
       el.pause.classList.add('hidden');
@@ -1689,7 +1833,7 @@
       KeyD: 'right', ArrowRight: 'right',
       Space: 'hand',
     };
-    const isTyping = (target) => target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+    const isTyping = (target) => target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
     const isButtonFocused = () => {
       const a = document.activeElement;
       return a && (a.tagName === 'BUTTON' || a.tagName === 'A');
@@ -1730,6 +1874,8 @@
       if (e.code === 'KeyR') { if (game.state === 'playing') resetCar(); return; }
       if (e.code === 'KeyH') { if (game.state === 'playing') respawnHome(); return; }
       if (e.code === 'KeyE') { if (game.state === 'playing') toggleDog(); return; }
+      if (e.code === 'KeyB') { if (game.state === 'playing' || game.state === 'paused') setHomeHere(); return; }
+      if (e.code === 'KeyT') { if (game.state === 'playing' || game.state === 'paused') cycleMusic(); return; }
       if (e.code === 'Enter') {
         if (isButtonFocused()) return;
         if (game.state === 'menu') { e.preventDefault(); startRun('shift'); }
@@ -1796,9 +1942,18 @@
     bindClick(el.btnAgain, () => startRun(game.mode === 'police' ? 'police' : 'shift'));
     bindClick(el.btnOverFree, () => startRun('free'));
     bindClick(el.btnOverMenu, () => showMenu());
+    [el.btnLangMenu, el.btnLangPause].forEach((b) => { if (b) bindClick(b, () => { toggleLanguage(); b.blur(); }); });
+    if (el.btnSetHome) bindClick(el.btnSetHome, () => { setHomeHere(); el.btnSetHome.blur(); });
+    document.querySelectorAll('.music-select').forEach((sel) => {
+      sel.addEventListener('change', () => { setMusicTrack(Number(sel.value)); sel.blur(); });
+    });
 
     // ── go ─────────────────────────────────────────────────────────────────
-    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, zoom: () => zoomMult, view: () => viewMode, animals, city };
+    HD.debug = { game, keys, startRun, showMenu, toggleCamera, toggleView, toggleDog, respawnHome, setHomeHere, setMusicTrack, cycleMusic, zoom: () => zoomMult, view: () => viewMode, lang: () => HD.i18n.lang, animals, city };
+    HD.i18n.onChange = applyLanguage;
+    populateMusicSelects();
+    updateLangButtons();
+    updateHomeUi();
     updateSoundButton();
     updateCamButton();
     updateViewButton();
@@ -1814,7 +1969,7 @@
     console.error(err);
     const box = document.getElementById('boot-error');
     if (box) {
-      box.textContent = `Could not start Hrubieszów Drive: ${err && err.message ? err.message : err}`;
+      box.textContent = HD.i18n ? HD.i18n.t('bootError', { err: err && err.message ? err.message : err }) : `Could not start Hrubieszów Drive: ${err && err.message ? err.message : err}`;
       box.classList.remove('hidden');
     }
   }

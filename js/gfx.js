@@ -274,7 +274,7 @@
       }));
       if (W.home) {
         this.buildingLabels.push({
-          name: 'Home · Różana 5', kind: 'home', x: W.home.x, y: W.home.y - 4.2,
+          name: 'Różana 5', kind: 'home', x: W.home.x, y: W.home.y - 4.2,
           rank: 1, color: '#ffd166',
         });
       }
@@ -380,6 +380,7 @@
         this.drawParticles(ctx, game);
         if (HD.city) HD.city.drawTop(ctx, game, time, zoom, rot);
         if (HD.animals) HD.animals.drawTop(ctx, game, time, zoom, rot, view);
+        this.drawHomePin(ctx, game);
         if (game.mode === 'shift' && game.targetPlace) this.drawMarker(ctx, game.targetPlace, game.phase === 'carry', time);
         if (game.suspect) {
           this.drawSuspectRing(ctx, game.suspect, time);
@@ -1640,6 +1641,40 @@
           ctx.stroke(r.path);
         }
       }
+      ctx.restore();
+    }
+
+    drawHomePin(ctx, game) {
+      const h = game.home;
+      if (!h) return;
+      const pulse = 0.5 + 0.5 * Math.sin(game.time * 3.4);
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      ctx.fillStyle = `rgba(255, 200, 87, ${0.14 + 0.12 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.1 + pulse * 0.4, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 200, 87, ${0.45 + 0.3 * pulse})`;
+      ctx.lineWidth = 0.12;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.2 + pulse * 0.3, 0, TAU);
+      ctx.stroke();
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = 'rgba(10, 16, 18, 0.9)';
+      ctx.lineWidth = 0.16;
+      ctx.beginPath();
+      ctx.moveTo(0, -1.15);
+      ctx.lineTo(1.0, -0.22);
+      ctx.lineTo(-1.0, -0.22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.rect(-0.68, -0.22, 1.36, 1.0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(20, 16, 8, 0.85)';
+      ctx.fillRect(-0.16, 0.28, 0.32, 0.5);
       ctx.restore();
     }
 

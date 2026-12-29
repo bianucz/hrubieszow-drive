@@ -76,13 +76,16 @@ to Biscuit, and new ones relocate near you as you travel. The Różana 5 garden
 has its own residents — two cats, a corgi, pigeons, a squirrel, butterflies and
 a hedgehog.
 
-**Home** is at ul. Różana 5, south-east of the town centre: press `H` while driving
-to respawn there on Różana street facing the house. The house itself is modelled
-from satellite imagery — a terracotta-roofed south wing with two roof windows,
-a taller two-storey north wing, a dark-roofed west porch, a white flat-roofed
-garage, a red-roofed garden pavilion and a dark shed, plus the paved yard,
-service lane, fence, south hedge and garden trees. A small amber house marks
-it on the minimap and a `Home · Różana 5` label appears when zoomed in.
+**Home is wherever you choose it.** The default is ul. Różana 5 (south-east of
+the town centre), but press `B` while driving (or **SET HOME HERE** in the pause
+menu) to set home at your current spot — car or Biscuit, road or grass. The
+chosen spot and heading are saved in `localStorage`, appear as the amber house
+pin on the map/minimap, and `H` respawns you there. The Różana 5 house itself is
+still modelled from satellite imagery — a terracotta-roofed south wing with two
+roof windows, a taller two-storey north wing, a dark-roofed west porch, a white
+flat-roofed garage, a red-roofed garden pavilion and a dark shed, plus the paved
+yard, service lane, fence, south hedge and garden trees — and its map label is
+now simply `Różana 5` so it is not confused with a custom home.
 
 Press `V` (or tap the `TOP VIEW` button) to switch to **first-person view** —
 a driver's-eye perspective camera at bonnet height, rendered on the same real
@@ -99,8 +102,10 @@ always shows the top-down town, and zoom keys apply to the top-down map only.
 | `A` `D` / `←` `→` | Steer |
 | `Space` | Handbrake (drift) |
 | `R` | Put the car back on the nearest road |
-| `H` | Respawn at home — ul. Różana 5 (or Biscuit's home spot in the garden) |
+| `H` | Respawn at your home (default Różana 5) |
+| `B` | Set home at the current spot (car or Biscuit) |
 | `E` | Toggle Biscuit the dog / back in the car |
+| `T` | Cycle music track (also selectable in menu/pause) |
 | `C` | Map orientation: car-up / north-up |
 | `V` | Toggle first-person view (FPV) / top-down map |
 | `-` / `+` | Zoom the map out (down to the whole town) / in |
@@ -113,9 +118,23 @@ Touch devices get on-screen steering, brake, drift and gas buttons. Driving on
 pavement, grass or courtyards cuts grip and speed; buildings are solid and the
 edge of the playable area turns you back. Sound is procedural WebAudio — engine,
 tyre noise, chimes, countdown beeps, an original looping cozy town theme
-(MapleStory-inspired but composed for this game) and ambient environment
-sounds: neighbourhood dogs barking, passing cars, rare car horns and pedestrians
-chattering. There are no audio files.
+(MapleStory-inspired but composed for this game), two more original tracks
+(`Dusk Ride` — a mellow evening loop, `Pixel Dash` — an upbeat chiptune) and an
+off switch; pick them in the menu or pause dialog, or cycle with `T`. There are
+no audio files, and no copyrighted game soundtracks are downloaded or embedded —
+the in-game music is synthesised from scratch. Ambient environment sounds:
+neighbourhood dogs barking, passing cars, rare car horns and pedestrians
+chattering.
+
+**Handling.** Steering is deliberately gentle: the maximum lock falls off with
+speed, input is damped, the car gains cornering drag and eases off the throttle
+as you turn, and lateral grip is a little higher — so turns are calm and the car
+naturally slows into bends instead of snapping around. Biscuit's turn rate was
+softened to match.
+
+**Language.** Full **English / Polski** support. Switch in the menu sidebar or
+in the pause dialog (the choice is saved); menu, HUD, mission text, toasts,
+pause/game-over dialogs, Biscuit's distractions and settings all translate.
 
 **Reading the map while driving.** Road names and building/landmark labels are
 dim by default. The street you are on and any building you are passing light up
@@ -145,7 +164,8 @@ poles with a realistic red → red+amber → green cycle (green 7 s, amber 2 s, 
 | [js/animals.js](js/animals.js) | Ambient cats, dogs, squirrels, pigeons, butterflies and hedgehogs, plus Biscuit the Cavalier King Charles Spaniel (top-down + FPV sprites) |
 | [js/city.js](js/city.js) | Pedestrians, ambient traffic, and the two real signalised junctions (top-down + FPV) |
 | [js/minimap.js](js/minimap.js) | Static city overview canvas plus live route, target and car arrow, animal dots and home marker |
-| [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes, looping background music, ambient barks/cars/horns/chatter |
+| [js/audio.js](js/audio.js) | WebAudio synth: engine, tyres, wind, chimes, three selectable looping music tracks, ambient barks/cars/horns/chatter |
+| [js/i18n.js](js/i18n.js) | English / Polish dictionary and DOM translation helpers (saved language choice) |
 | [js/main.js](js/main.js) | Game loop, input, car physics, mission flow, HUD, camera, state transitions |
 | [data/map-data.js](data/map-data.js) | Generated map dataset (`window.HRUB_MAP`) — the only data file the site loads; includes per-building height + type metadata |
 | [tools/build_map.py](tools/build_map.py) | Reproducible OSM → `data/map-data.js` generator: roads, land-use, building footprints with height/kind styles |

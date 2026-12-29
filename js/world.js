@@ -37,6 +37,8 @@
   C.MUTE_KEY = 'hrubieszow-drive-muted-v1';
   C.CAM_KEY = 'hrubieszow-drive-camera-v1';
   C.VIEW_KEY = 'hrubieszow-drive-view-v1';
+  C.HOME_KEY = 'hrubieszow-drive-home-v1';
+  C.MUSIC_KEY = 'hrubieszow-drive-music-v1';
 
   const D = window.HRUB_MAP;
   if (!D) throw new Error('Map data failed to load (data/map-data.js).');

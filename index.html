@@ -63,23 +63,23 @@
           </div>
         </div>
         <div class="actions-col">
-          <button id="btn-view" class="hud-btn" type="button" title="First-person view (V)" aria-label="Toggle first-person view" aria-pressed="false"><span id="view-label">TOP VIEW</span></button>
-          <button id="btn-cam" class="hud-btn" type="button" title="Map orientation (C)" aria-label="Toggle map orientation"><span id="cam-label">CAR UP</span></button>
+          <button id="btn-view" class="hud-btn" type="button" title="First-person view (V)" data-i18n-title="titleView" aria-label="Toggle first-person view" aria-pressed="false"><span id="view-label">TOP VIEW</span></button>
+          <button id="btn-cam" class="hud-btn" type="button" title="Map orientation (C)" data-i18n-title="titleCam" aria-label="Toggle map orientation"><span id="cam-label">CAR UP</span></button>
           <button id="btn-dog" class="hud-btn" type="button" title="Take Biscuit for a walk (E)" aria-label="Take Biscuit for a walk" aria-pressed="false"><span id="dog-label">DOG</span></button>
           <button id="btn-sound" class="hud-btn" type="button" title="Toggle sound (M)" aria-label="Toggle sound"><span class="dot" aria-hidden="true"></span><span id="sound-label">SOUND ON</span></button>
-          <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)" aria-label="Pause"><span class="pause-glyph" aria-hidden="true"></span>PAUSE</button>
+          <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)" data-i18n-title="titlePause" aria-label="Pause"><span class="pause-glyph" aria-hidden="true"></span><span data-i18n="pauseBtn">PAUSE</span></button>
         </div>
       </div>
     </header>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-    <div id="offroad-warn" class="offroad-warn" aria-live="off">OFF ROAD · GRIP LOST</div>
+    <div id="offroad-warn" class="offroad-warn" aria-live="off" data-i18n="offroadWarn">OFF ROAD · GRIP LOST</div>
 
     <div class="speed-card" id="speed-card">
       <div class="speed-main">
         <span id="speed">0</span>
-        <span class="speed-unit">KM/H</span>
+        <span class="speed-unit" data-i18n="speedUnit">KM/H</span>
       </div>
       <div class="speed-side">
         <span class="gear" id="gear">N</span>
@@ -92,14 +92,15 @@
     <aside class="minimap-card" id="minimap-card" aria-label="Minimap">
       <div class="minimap-head"><span>HRUBIESZÓW</span><span class="compass">N <i>↑</i></span></div>
       <canvas id="minimap" width="400" height="312" aria-hidden="true"></canvas>
-      <div class="minimap-foot"><span id="odo">0.0 KM DRIVEN</span><span>OPEN STREET MAP</span></div>
+      <div class="minimap-foot"><span id="odo">0.0 KM DRIVEN</span><span data-i18n="openStreetMap">OPEN STREET MAP</span></div>
     </aside>
 
-    <div class="controls-hint" id="controls-hint" aria-hidden="true">
+    <div class="controls-hint" id="controls-hint" aria-hidden="true" data-i18n-html="controlsHint">
       <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> DRIVE</span>
       <span><kbd>SPACE</kbd> HANDBRAKE</span>
       <span><kbd>R</kbd> RESET CAR</span>
       <span><kbd>H</kbd> HOME</span>
+      <span><kbd>B</kbd> SET HOME</span>
       <span><kbd>E</kbd> DOG</span>
       <span><kbd>C</kbd> MAP ORIENTATION</span>
       <span><kbd>V</kbd> FPV VIEW</span>
@@ -118,68 +119,76 @@
   <!-- ───────────── TOUCH CONTROLS ───────────── -->
   <div id="touch" class="touch" aria-hidden="true">
     <div class="touch-group touch-steer">
-      <button type="button" data-action="left" aria-label="Steer left"><span>‹</span></button>
-      <button type="button" data-action="right" aria-label="Steer right"><span>›</span></button>
+      <button type="button" data-action="left" aria-label="Steer left" data-i18n-aria="steerLeft"><span>‹</span></button>
+      <button type="button" data-action="right" aria-label="Steer right" data-i18n-aria="steerRight"><span>›</span></button>
     </div>
     <div class="touch-group touch-pedals">
-      <button type="button" class="t-hand" data-action="hand">DRIFT</button>
-      <button type="button" class="t-brake" data-action="brake">BRAKE</button>
-      <button type="button" class="t-gas" data-action="gas">GAS</button>
+      <button type="button" class="t-hand" data-action="hand" data-i18n="touchDrift">DRIFT</button>
+      <button type="button" class="t-brake" data-action="brake" data-i18n="touchBrake">BRAKE</button>
+      <button type="button" class="t-gas" data-action="gas" data-i18n="touchGas">GAS</button>
     </div>
   </div>
 
   <!-- ───────────── MENU ───────────── -->
   <section id="overlay-menu" class="overlay overlay-menu" aria-label="Start screen">
     <div class="menu-left">
-      <div class="eyebrow"><span class="pl-flag" aria-hidden="true"></span>HRUBIESZÓW, POLAND <i>·</i> REAL STREETS <i>·</i> OPEN STREET MAP</div>
+      <div class="eyebrow"><span class="pl-flag" aria-hidden="true"></span><span data-i18n-html="heroEyebrow">HRUBIESZÓW, POLAND <i>·</i> REAL STREETS <i>·</i> OPEN STREET MAP</span></div>
       <h1 class="hero-title">
         <span class="hero-city">HRUBIESZÓW</span>
         <span class="hero-drive"><em>DRIVE</em><span class="hero-sub">KURIER MIEJSKI</span></span>
       </h1>
-      <p class="hero-copy">A tiny open-world driving game on the real streets of Hrubieszów. Run the courier shift, chase a getaway car as police, or just roam free.</p>
+      <p class="hero-copy" data-i18n="heroCopy">A tiny open-world driving game on the real streets of Hrubieszów. Run the courier shift, chase a getaway car as police, or just roam free.</p>
       <div class="menu-actions">
-        <button id="btn-start" class="btn btn-primary" type="button"><span>START SHIFT</span><kbd>ENTER</kbd></button>
-        <button id="btn-police" class="btn btn-police" type="button"><span>POLICE PURSUIT</span></button>
-        <button id="btn-free" class="btn btn-ghost" type="button"><span>FREE ROAM</span></button>
+        <button id="btn-start" class="btn btn-primary" type="button"><span data-i18n="btnStart">START SHIFT</span><kbd>ENTER</kbd></button>
+        <button id="btn-police" class="btn btn-police" type="button"><span data-i18n="btnPolice">POLICE PURSUIT</span></button>
+        <button id="btn-free" class="btn btn-ghost" type="button"><span data-i18n="btnFree">FREE ROAM</span></button>
       </div>
-      <div class="controls-row" aria-label="Controls">
+      <div class="controls-row" aria-label="Controls" data-i18n-html="controlsRow">
         <span class="ctrl"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> drive</span>
         <span class="ctrl"><kbd>SPACE</kbd> handbrake</span>
         <span class="ctrl"><kbd>R</kbd> reset car</span>
         <span class="ctrl"><kbd>H</kbd> respawn at home</span>
+        <span class="ctrl"><kbd>B</kbd> set home here</span>
         <span class="ctrl"><kbd>E</kbd> Biscuit the dog</span>
+        <span class="ctrl"><kbd>T</kbd> music track</span>
         <span class="ctrl"><kbd>C</kbd> map orientation</span>
         <span class="ctrl"><kbd>V</kbd> first-person view</span>
         <span class="ctrl"><kbd>-</kbd><kbd>+</kbd> zoom</span>
         <span class="ctrl"><kbd>0</kbd> reset zoom</span>
         <span class="ctrl"><kbd>P</kbd> pause</span>
       </div>
-      <div class="menu-credit menu-credit-inline">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
+      <div class="menu-settings">
+        <label class="menu-setting"><span data-i18n="musicLabel">MUSIC</span>
+          <select id="music-select-menu" class="setting-select music-select" aria-label="Music track"></select>
+        </label>
+        <button id="btn-lang-menu" class="btn-mini lang-toggle" type="button" aria-label="Language">Polski</button>
+      </div>
+      <div class="menu-credit menu-credit-inline" data-i18n-html="menuCredit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
     </div>
 
     <div class="menu-right">
       <div class="brief-card">
-        <div class="brief-head"><span>SHIFT BRIEF</span><span class="brief-tag">NO. 01</span></div>
+        <div class="brief-head"><span data-i18n="briefHead">SHIFT BRIEF</span><span class="brief-tag">NO. 01</span></div>
         <div class="brief-grid">
-          <div><b>4.6</b><span>km² of real city</span></div>
-          <div><b id="brief-streets">109</b><span>named streets</span></div>
-          <div><b id="brief-places">26</b><span>delivery spots</span></div>
+          <div><b>4.6</b><span data-i18n="briefKm">km² of real city</span></div>
+          <div><b id="brief-streets">109</b><span data-i18n="briefStreets">named streets</span></div>
+          <div><b id="brief-places">26</b><span data-i18n="briefPlaces">delivery spots</span></div>
         </div>
         <div class="brief-how">
-          <div><span class="how-dot pickup"></span><p><strong>Pick up</strong> the parcel at the amber marker.</p></div>
-          <div><span class="how-dot drop"></span><p><strong>Deliver</strong> it to the cyan marker for points and extra time.</p></div>
-          <div><span class="how-dot police"></span><p><strong>Police pursuit</strong> chase the getaway car and ram it to end the chase before time runs out.</p></div>
+          <div><span class="how-dot pickup"></span><p data-i18n-html="howPickup"><strong>Pick up</strong> the parcel at the amber marker.</p></div>
+          <div><span class="how-dot drop"></span><p data-i18n-html="howDrop"><strong>Deliver</strong> it to the cyan marker for points and extra time.</p></div>
+          <div><span class="how-dot police"></span><p data-i18n-html="howPolice"><strong>Police pursuit</strong> chase the getaway car and ram it to end the chase before time runs out.</p></div>
         </div>
         <div class="brief-best">
-          <span>BEST SHIFT</span>
+          <span data-i18n="bestShift">BEST SHIFT</span>
           <strong id="brief-best">—</strong>
         </div>
         <div class="brief-best">
-          <span>BEST PURSUIT</span>
+          <span data-i18n="bestPursuit">BEST PURSUIT</span>
           <strong id="brief-police-best">—</strong>
         </div>
       </div>
-      <div class="menu-credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
+      <div class="menu-credit" data-i18n-html="menuCredit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL) · Not affiliated with Google Maps</div>
     </div>
 
     <div class="menu-coords" aria-hidden="true">50.8060° N · 23.8925° E</div>
@@ -189,12 +198,27 @@
   <section id="overlay-pause" class="overlay overlay-center hidden" aria-label="Paused">
     <div class="dialog">
       <div class="dialog-kicker" id="pause-kicker">TAKE A BREATH</div>
-      <h2 class="dialog-title">PAUSED</h2>
+      <h2 class="dialog-title" data-i18n="pauseTitle">PAUSED</h2>
       <p class="dialog-copy" id="pause-copy">The clock is stopped. Hrubieszów will wait.</p>
       <div class="dialog-actions">
-        <button id="btn-resume" class="btn btn-primary" type="button"><span>RESUME</span><kbd>P</kbd></button>
-        <button id="btn-pause-restart" class="btn btn-ghost" type="button"><span>RESTART</span></button>
-        <button id="btn-pause-menu" class="btn btn-text" type="button">QUIT TO MENU</button>
+        <button id="btn-resume" class="btn btn-primary" type="button"><span data-i18n="btnResume">RESUME</span><kbd>P</kbd></button>
+        <button id="btn-pause-restart" class="btn btn-ghost" type="button"><span data-i18n="btnRestart">RESTART</span></button>
+        <button id="btn-pause-menu" class="btn btn-text" type="button" data-i18n="btnQuit">QUIT TO MENU</button>
+      </div>
+      <div class="dialog-settings">
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="musicLabel">MUSIC</span>
+          <select id="music-select-pause" class="setting-select music-select" aria-label="Music track"></select>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="homeLabel">HOME</span>
+          <span class="setting-value" id="home-now">ul. Różana 5</span>
+          <button id="btn-set-home" class="btn-mini" type="button"><span data-i18n="setHomeBtn">SET HOME HERE</span><kbd>B</kbd></button>
+        </div>
+        <div class="setting-row">
+          <span class="setting-label" data-i18n="langLabel">LANGUAGE</span>
+          <button id="btn-lang-pause" class="btn-mini lang-toggle" type="button" aria-label="Language">Polski</button>
+        </div>
       </div>
     </div>
   </section>
@@ -211,14 +235,14 @@
       </div>
       <div class="over-stats">
         <div><span id="over-stat1-label">DELIVERIES</span><b id="over-deliveries">0</b></div>
-        <div><span>DISTANCE</span><b id="over-distance">0.0 km</b></div>
-        <div><span>TOP SPEED</span><b id="over-top">0 km/h</b></div>
+        <div><span data-i18n="overDistance">DISTANCE</span><b id="over-distance">0.0 km</b></div>
+        <div><span data-i18n="overTopSpeed">TOP SPEED</span><b id="over-top">0 km/h</b></div>
         <div><span id="over-stat4-label">BEST SHIFT</span><b id="over-best">0</b></div>
       </div>
       <div class="dialog-actions">
         <button id="btn-again" class="btn btn-primary" type="button"><span>DRIVE AGAIN</span><kbd>ENTER</kbd></button>
-        <button id="btn-over-free" class="btn btn-ghost" type="button"><span>FREE ROAM</span></button>
-        <button id="btn-over-menu" class="btn btn-text" type="button">MENU</button>
+        <button id="btn-over-free" class="btn btn-ghost" type="button"><span data-i18n="btnFree">FREE ROAM</span></button>
+        <button id="btn-over-menu" class="btn btn-text" type="button" data-i18n="menuBack">MENU</button>
       </div>
     </div>
   </section>
@@ -232,6 +256,7 @@
 <script src="js/minimap.js"></script>
 <script src="js/animals.js"></script>
 <script src="js/city.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

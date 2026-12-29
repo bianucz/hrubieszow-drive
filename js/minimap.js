@@ -125,9 +125,10 @@
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
 
-      // Home marker (ul. Różana 5).
-      if (W.home) {
-        const hx = this.px(W.home.x), hy = this.py(W.home.y);
+      // Home marker (default Różana 5, or wherever the player set home).
+      const home = game.home || W.home;
+      if (home) {
+        const hx = this.px(home.x), hy = this.py(home.y);
         ctx.save();
         ctx.translate(hx, hy);
         ctx.fillStyle = 'rgba(7, 15, 17, 0.82)';
